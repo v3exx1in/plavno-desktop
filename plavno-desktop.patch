@@ -16161,6 +16161,28 @@ index bf23f44..2c55fda 100644
              VALUE "ProductVersion", "7.5.4.0"
          END
      END
+diff --git a/Telegram/SourceFiles/boxes/about_box.cpp b/Telegram/SourceFiles/boxes/about_box.cpp
+index 924ede0..95c2c34 100644
+--- a/Telegram/SourceFiles/boxes/about_box.cpp
++++ b/Telegram/SourceFiles/boxes/about_box.cpp
+@@ -52,7 +52,7 @@ rpl::producer<TextWithEntities> Text2() {
+ 		lt_github_link,
+ 		rpl::single(tr::link(
+ 			"GitHub",
+-			"https://github.com/telegramdesktop/tdesktop")),
++			"https://github.com/v3exx1in/plavno-desktop")),
+ 		tr::marked);
+ }
+ 
+@@ -66,7 +66,7 @@ rpl::producer<TextWithEntities> Text3() {
+ } // namespace
+ 
+ void AboutBox(not_null<Ui::GenericBox*> box) {
+-	box->setTitle(u"Telegram Desktop"_q);
++	box->setTitle(u"Plavno Desktop"_q);
+ 
+ 	auto layout = box->verticalLayout();
+ 
 diff --git a/Telegram/SourceFiles/config.h b/Telegram/SourceFiles/config.h
 index 744cbc1..ba6cff0 100644
 --- a/Telegram/SourceFiles/config.h
@@ -16303,7 +16325,7 @@ index 548898b..9677efc 100644
  	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
  	const auto authorWidth = st::msgDateFont->width(author);
 diff --git a/Telegram/SourceFiles/intro/intro_phone.cpp b/Telegram/SourceFiles/intro/intro_phone.cpp
-index ffb5513..575bfa6 100644
+index ffb5513..e57ac23 100644
 --- a/Telegram/SourceFiles/intro/intro_phone.cpp
 +++ b/Telegram/SourceFiles/intro/intro_phone.cpp
 @@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -16315,7 +16337,15 @@ index ffb5513..575bfa6 100644
  #include "boxes/abstract_box.h"
  #include "boxes/phone_banned_box.h"
  #include "core/application.h"
-@@ -204,8 +206,8 @@ void PhoneWidget::submit() {
+@@ -21,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "main/main_domain.h"
+ #include "main/main_session.h"
+ #include "ui/boxes/confirm_box.h"
++#include "ui/layers/generic_box.h"
+ #include "ui/widgets/fields/special_fields.h"
+ #include "ui/widgets/buttons.h"
+ #include "window/window_controller.h"
+@@ -204,8 +207,8 @@ void PhoneWidget::submit() {
  	api().instance().setUserPhone(_sentPhone);
  	_sentRequest = api().request(MTPauth_SendCode(
  		MTP_string(_sentPhone),
@@ -16326,8 +16356,19 @@ index ffb5513..575bfa6 100644
  		MTP_codeSettings(
  			MTP_flags(0),
  			MTPVector<MTPbytes>(),
+@@ -280,6 +283,10 @@ void PhoneWidget::phoneSubmitFail(const MTP::Error &error) {
+ 		showPhoneError(tr::lng_bad_phone());
+ 	} else if (err == u"PHONE_NUMBER_BANNED"_q) {
+ 		Ui::ShowPhoneBannedError(getData()->controller, _sentPhone);
++	} else if (err == u"API_ID_INVALID"_q) {
++		// Plavno: в ключе опечатка, предлагаем ввести его заново.
++		showPhoneError(rpl::single(::Plavno::WrongKeyText()));
++		getData()->controller->show(Box(::Plavno::ApiKeyBox));
+ 	} else if (!MTP::IgnoreError(error)) {
+ 		showPhoneError(rpl::single(err));
+ 	}
 diff --git a/Telegram/SourceFiles/intro/intro_qr.cpp b/Telegram/SourceFiles/intro/intro_qr.cpp
-index 1dc8080..bb2286f 100644
+index 1dc8080..ff1bb23 100644
 --- a/Telegram/SourceFiles/intro/intro_qr.cpp
 +++ b/Telegram/SourceFiles/intro/intro_qr.cpp
 @@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -16339,7 +16380,16 @@ index 1dc8080..bb2286f 100644
  #include "base/unixtime.h"
  #include "boxes/abstract_box.h"
  #include "core/application.h"
-@@ -446,8 +448,8 @@ void QrWidget::refreshCode() {
+@@ -23,6 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "platform/platform_webauthn.h"
+ #include "qr/qr_generate.h"
+ #include "ui/boxes/confirm_box.h"
++#include "ui/layers/generic_box.h"
++#include "window/window_controller.h"
+ #include "ui/effects/radial_animation.h"
+ #include "ui/widgets/buttons.h"
+ #include "ui/widgets/labels.h"
+@@ -446,8 +450,8 @@ void QrWidget::refreshCode() {
  		return;
  	}
  	_requestId = api().request(MTPauth_ExportLoginToken(
@@ -16350,8 +16400,19 @@ index 1dc8080..bb2286f 100644
  		MTP_vector<MTPlong>(0)
  	)).done([=](const MTPauth_LoginToken &result) {
  		handleTokenResult(result);
+@@ -480,6 +484,10 @@ void QrWidget::showTokenError(const MTP::Error &error) {
+ 		sendCheckPasswordRequest();
+ 	} else if (base::take(_forceRefresh)) {
+ 		refreshCode();
++	} else if (error.type() == u"API_ID_INVALID"_q) {
++		// Plavno: в ключе опечатка, предлагаем ввести его заново.
++		showError(rpl::single(::Plavno::WrongKeyText()));
++		getData()->controller->show(Box(::Plavno::ApiKeyBox));
+ 	} else {
+ 		showError(rpl::single(error.type()));
+ 	}
 diff --git a/Telegram/SourceFiles/intro/intro_start.cpp b/Telegram/SourceFiles/intro/intro_start.cpp
-index a128daf..68eadb6 100644
+index a128daf..155e8c0 100644
 --- a/Telegram/SourceFiles/intro/intro_start.cpp
 +++ b/Telegram/SourceFiles/intro/intro_start.cpp
 @@ -8,6 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -16365,13 +16426,16 @@ index a128daf..68eadb6 100644
  #include "lang/lang_keys.h"
  #include "main/main_account.h"
  #include "main/main_app_config.h"
-@@ -21,12 +25,16 @@ StartWidget::StartWidget(
+@@ -21,12 +25,18 @@ StartWidget::StartWidget(
  	not_null<Data*> data)
  : Step(parent, account, data, true) {
  	setMouseTracking(true);
 -	setTitleText(rpl::single(u"Telegram Desktop"_q));
+-	setDescriptionText(tr::lng_intro_about());
 +	setTitleText(rpl::single(u"Plavno Desktop"_q));
- 	setDescriptionText(tr::lng_intro_about());
++	setDescriptionText(rpl::single(::Plavno::Text(
++		"Неофициальный мод Telegram Desktop\nс плавными анимациями.",
++		"Unofficial Telegram Desktop mod\nwith smooth animations.")));
  	show();
  }
  
@@ -16498,10 +16562,10 @@ index 0c85942..1cc78a1 100644
  		INotificationActivationCallback,
 diff --git a/Telegram/SourceFiles/plavno/plavno_key.cpp b/Telegram/SourceFiles/plavno/plavno_key.cpp
 new file mode 100644
-index 0000000..b9d9b5f
+index 0000000..75ae823
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_key.cpp
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,160 @@
 +#include "plavno/plavno_key.h"
 +
 +#include "core/application.h"
@@ -16594,7 +16658,14 @@ index 0000000..b9d9b5f
 +	return QString::fromUtf8(russian ? ru : en);
 +}
 +
++QString WrongKeyText() {
++	return Text(
++		"Telegram не принял ключ API, проверь его.",
++		"Telegram rejected the API key, please check it.");
++}
++
 +void ApiKeyBox(not_null<Ui::GenericBox*> box) {
++	box->setWidth(st::boxWideWidth);
 +	box->setTitle(rpl::single(Text(
 +		"Ключ Telegram API",
 +		"Telegram API key")));
@@ -16646,7 +16717,8 @@ index 0000000..b9d9b5f
 +	box->addButton(
 +		rpl::single(Text("Сохранить и перезапустить", "Save and restart")),
 +		save);
-+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
++	// Третья кнопка внизу не помещается, поэтому закрытие сверху.
++	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 +	box->addLeftButton(rpl::single(u"my.telegram.org"_q), [] {
 +		File::OpenUrl(u"https://my.telegram.org/apps"_q);
 +	});
@@ -16656,10 +16728,10 @@ index 0000000..b9d9b5f
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_key.h b/Telegram/SourceFiles/plavno/plavno_key.h
 new file mode 100644
-index 0000000..6daf6d1
+index 0000000..74eea72
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_key.h
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,22 @@
 +// Plavno: ключ Telegram API, который пользователь вводит в приложении.
 +#pragma once
 +
@@ -16676,15 +16748,18 @@ index 0000000..6daf6d1
 +// Русский текст для русского интерфейса, иначе английский.
 +[[nodiscard]] QString Text(const char *ru, const char *en);
 +
++// Telegram не принял ключ.
++[[nodiscard]] QString WrongKeyText();
++
 +void ApiKeyBox(not_null<Ui::GenericBox*> box);
 +
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_settings.cpp b/Telegram/SourceFiles/plavno/plavno_settings.cpp
 new file mode 100644
-index 0000000..6a9b68b
+index 0000000..c83dd19
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_settings.cpp
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,381 @@
 +#include "plavno/plavno_settings.h"
 +
 +#include "base/timer.h"
@@ -16890,22 +16965,9 @@ index 0000000..6a9b68b
 +	Ui::AddSkip(container);
 +}
 +
-+} // namespace
-+
-+PlavnoSection::PlavnoSection(
-+	QWidget *parent,
-+	not_null<Window::SessionController*> controller)
-+: Section(parent, controller) {
-+	setupContent();
-+}
-+
-+rpl::producer<QString> PlavnoSection::title() {
-+	return rpl::single(u"Plavno"_q);
-+}
-+
-+void PlavnoSection::setupContent() {
-+	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-+	const auto window = &controller()->window();
++void FillContent(
++		not_null<Ui::VerticalLayout*> content,
++		not_null<Window::Controller*> window) {
 +	const auto resets = content->lifetime().make_state<rpl::event_stream<>>();
 +
 +	Ui::AddSkip(content);
@@ -17048,23 +17110,62 @@ index 0000000..6a9b68b
 +		resets->fire({});
 +	});
 +	Ui::AddSkip(content);
++}
 +
++} // namespace
++
++void PlavnoBox(
++		not_null<Ui::GenericBox*> box,
++		not_null<Window::Controller*> window) {
++	box->setTitle(rpl::single(u"Plavno"_q));
++	box->setWidth(st::boxWideWidth);
++	FillContent(box->verticalLayout(), window);
++	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
++}
++
++PlavnoSection::PlavnoSection(
++	QWidget *parent,
++	not_null<Window::SessionController*> controller)
++: Section(parent, controller) {
++	setupContent();
++}
++
++rpl::producer<QString> PlavnoSection::title() {
++	return rpl::single(u"Plavno"_q);
++}
++
++void PlavnoSection::setupContent() {
++	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
++	FillContent(content, &controller()->window());
 +	Ui::ResizeFitChild(this, content);
 +}
 +
 +} // namespace Settings
 diff --git a/Telegram/SourceFiles/plavno/plavno_settings.h b/Telegram/SourceFiles/plavno/plavno_settings.h
 new file mode 100644
-index 0000000..3ce983b
+index 0000000..e7513a4
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_settings.h
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,34 @@
 +// Plavno: раздел настроек мода.
 +#pragma once
 +
 +#include "settings/settings_common_session.h"
 +
++namespace Ui {
++class GenericBox;
++} // namespace Ui
++
++namespace Window {
++class Controller;
++} // namespace Window
++
 +namespace Settings {
++
++// Те же настройки окном: до входа в аккаунт разделов ещё нет.
++void PlavnoBox(
++	not_null<Ui::GenericBox*> box,
++	not_null<Window::Controller*> window);
 +
 +class PlavnoSection : public Section<PlavnoSection> {
 +public:
@@ -17106,6 +17207,46 @@ index 3485bb0..e59c39f 100644
  	builder.addSectionButton({
  		.title = tr::lng_settings_section_notify(),
  		.targetSection = NotificationsId(),
+diff --git a/Telegram/SourceFiles/settings/settings_intro.cpp b/Telegram/SourceFiles/settings/settings_intro.cpp
+index 7f373a4..8a81f2b 100644
+--- a/Telegram/SourceFiles/settings/settings_intro.cpp
++++ b/Telegram/SourceFiles/settings/settings_intro.cpp
+@@ -9,10 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+ #include "boxes/abstract_box.h"
+ #include "lang/lang_keys.h"
++#include "plavno/plavno_settings.h"
+ #include "settings/sections/settings_advanced.h"
+ #include "settings/sections/settings_chat.h"
+ #include "settings/sections/settings_main.h"
+ #include "settings/settings_codes.h"
++#include "ui/layers/generic_box.h"
+ #include "ui/widgets/buttons.h"
+ #include "ui/widgets/scroll_area.h"
+ #include "ui/wrap/fade_wrap.h"
+@@ -23,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+ #include "styles/style_info.h"
+ #include "styles/style_layers.h"
++#include "styles/style_menu_icons.h"
+ #include "styles/style_settings.h"
+ 
+ namespace Settings {
+@@ -64,6 +67,14 @@ object_ptr<Ui::RpWidget> CreateIntroSettings(
+ 	Ui::AddSkip(result);
+ 	SetupLanguageButton(window, result);
+ 	SetupConnectionType(window, &window->account(), result);
++	AddButtonWithIcon(
++		result,
++		rpl::single(u"Plavno"_q),
++		st::settingsButton,
++		{ &st::menuIconPalette }
++	)->addClickHandler([=] {
++		window->show(Box(PlavnoBox, window));
++	});
+ 	Ui::AddSkip(result);
+ 	if (HasUpdate()) {
+ 		Ui::AddDivider(result);
 diff --git a/Telegram/SourceFiles/ui/userpic_view.cpp b/Telegram/SourceFiles/ui/userpic_view.cpp
 index 67a1a03..103d9d0 100644
 --- a/Telegram/SourceFiles/ui/userpic_view.cpp
@@ -17176,6 +17317,34 @@ index 1ef0d98..421d68d 100644
  };
  
  [[nodiscard]] bool PeerUserpicLoading(const PeerUserpicView &view);
+diff --git a/Telegram/SourceFiles/window/main_window.cpp b/Telegram/SourceFiles/window/main_window.cpp
+index bee86dd..d572178 100644
+--- a/Telegram/SourceFiles/window/main_window.cpp
++++ b/Telegram/SourceFiles/window/main_window.cpp
+@@ -996,7 +996,7 @@ void MainWindow::updateTitle() {
+ 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
+ 	const auto thread = key ? key.thread() : nullptr;
+ 	if (!thread || settings.hideChatName) {
+-		const auto title = user.isEmpty() ? u"Telegram"_q : user;
++		const auto title = user.isEmpty() ? u"Plavno"_q : user;
+ 		setDialogTitle(title + added + suffix, thread);
+ 		return;
+ 	}
+diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
+index 319e23e..c495c2a 100644
+--- a/Telegram/SourceFiles/window/window_main_menu.cpp
++++ b/Telegram/SourceFiles/window/window_main_menu.cpp
+@@ -384,8 +384,8 @@ MainMenu::MainMenu(
+ 	parentResized();
+ 
+ 	_telegram->setMarkedText(tr::link(
+-		u"Telegram Desktop"_q,
+-		u"https://desktop.telegram.org"_q));
++		u"Plavno Desktop"_q,
++		u"https://github.com/v3exx1in/plavno-desktop"_q));
+ 	_telegram->setLinksTrusted();
+ 	// The canary version is too long for the "Version {version}" form.
+ 	_version->setMarkedText(
 diff --git a/Telegram/SourceFiles/window/window_slide_animation.cpp b/Telegram/SourceFiles/window/window_slide_animation.cpp
 index be5faab..ff3543b 100644
 --- a/Telegram/SourceFiles/window/window_slide_animation.cpp
