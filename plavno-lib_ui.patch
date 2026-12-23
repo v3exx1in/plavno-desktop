@@ -1,0 +1,346 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eb98cc0..add2864 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -56,6 +56,8 @@ PRIVATE
+     ui/effects/cross_line.h
+     ui/effects/fade_animation.cpp
+     ui/effects/fade_animation.h
++    ui/effects/plavno.cpp
++    ui/effects/plavno.h
+     ui/effects/frame_generator.cpp
+     ui/effects/frame_generator.h
+     ui/effects/gradient.cpp
+diff --git a/ui/effects/animations.h b/ui/effects/animations.h
+index 238b175..09807ca 100644
+--- a/ui/effects/animations.h
++++ b/ui/effects/animations.h
+@@ -7,6 +7,7 @@
+ #pragma once
+ 
+ #include "ui/effects/animation_value.h"
++#include "ui/effects/plavno.h"
+ 
+ #include <crl/crl_time.h>
+ #include <rpl/lifetime.h>
+@@ -509,7 +510,8 @@ inline void Simple::startPrepared(
+ 		anim::transition transition) {
+ 	_data->from = _data->value;
+ 	_data->delta = to - _data->from;
+-	_data->duration = duration * anim::SlowMultiplier();
++	_data->duration = Plavno::ScaleDuration(
++		duration * anim::SlowMultiplier());
+ 	_data->transition = transition;
+ 	_data->animation.start();
+ }
+diff --git a/ui/effects/plavno.cpp b/ui/effects/plavno.cpp
+new file mode 100644
+index 0000000..8a15bfe
+--- /dev/null
++++ b/ui/effects/plavno.cpp
+@@ -0,0 +1,247 @@
++#include "ui/effects/plavno.h"
++
++#include <QtGui/QLinearGradient>
++#include <QtGui/QPainter>
++#include <QtGui/QPixmap>
++#include <QtGui/QTransform>
++
++#include <algorithm>
++#include <cmath>
++
++namespace Plavno {
++namespace {
++
++base::options::option<int> OptionStyle({
++	.id = "plavno-style",
++	.name = "Plavno: transition style",
++	.defaultValue = int(Style::Depth),
++});
++base::options::option<int> OptionDuration({
++	.id = "plavno-duration",
++	.name = "Plavno: transition duration",
++	.defaultValue = 420,
++});
++base::options::option<int> OptionBounce({
++	.id = "plavno-bounce",
++	.name = "Plavno: transition bounce",
++	.defaultValue = 20,
++});
++base::options::option<int> OptionSpeed({
++	.id = "plavno-speed",
++	.name = "Plavno: animations speed",
++	.defaultValue = 100,
++});
++base::options::option<int> OptionAvatar({
++	.id = "plavno-avatar",
++	.name = "Plavno: userpic rounding",
++	.defaultValue = 50,
++});
++base::options::option<bool> OptionSeconds({
++	.id = "plavno-seconds",
++	.name = "Plavno: seconds in message time",
++	.defaultValue = false,
++});
++
++// Как расположить один из двух снимков экрана в текущем кадре.
++struct Pose {
++	double x = 0.;
++	double y = 0.;
++	double scale = 1.;
++	double angle = 0.;
++	double pivotX = 0.5; // Точка поворота в долях ширины.
++	double opacity = 1.;
++	double dim = 0.;
++	bool shadow = false;
++};
++
++void PaintLayer(
++		QPainter &p,
++		const QPixmap &pixmap,
++		const Pose &pose,
++		QSizeF size) {
++	if (pose.opacity <= 0. || pixmap.isNull()) {
++		return;
++	}
++	const auto w = size.width();
++	const auto h = size.height();
++	const auto rect = QRectF(QPointF(), size);
++	p.save();
++	auto transform = QTransform();
++	transform.translate(pose.x, pose.y);
++	if (pose.scale != 1.) {
++		transform.translate(w / 2., h / 2.);
++		transform.scale(pose.scale, pose.scale);
++		transform.translate(-w / 2., -h / 2.);
++	}
++	if (pose.angle != 0.) {
++		transform.translate(w * pose.pivotX, h / 2.);
++		transform.rotate(pose.angle, Qt::YAxis);
++		transform.translate(-w * pose.pivotX, -h / 2.);
++	}
++	p.setTransform(transform, true);
++
++	// При простом сдвиге сглаживание только размыло бы текст.
++	p.setRenderHint(
++		QPainter::SmoothPixmapTransform,
++		pose.scale != 1. || pose.angle != 0.);
++	p.setOpacity(std::min(pose.opacity, 1.));
++	p.drawPixmap(rect, pixmap, QRectF(pixmap.rect()));
++	if (pose.dim > 0.) {
++		p.fillRect(rect, QColor(0, 0, 0, int(255 * std::min(pose.dim, 1.))));
++	}
++	if (pose.shadow) {
++		constexpr auto kWidth = 24.;
++		auto gradient = QLinearGradient(-kWidth, 0., 0., 0.);
++		gradient.setColorAt(0., QColor(0, 0, 0, 0));
++		gradient.setColorAt(1., QColor(0, 0, 0, 56));
++		p.fillRect(QRectF(-kWidth, 0., kWidth, h), gradient);
++	}
++	p.restore();
++}
++
++} // namespace
++
++base::options::option<int> &StyleOption() {
++	return OptionStyle;
++}
++
++base::options::option<int> &DurationOption() {
++	return OptionDuration;
++}
++
++base::options::option<int> &BounceOption() {
++	return OptionBounce;
++}
++
++base::options::option<int> &SpeedOption() {
++	return OptionSpeed;
++}
++
++base::options::option<int> &AvatarOption() {
++	return OptionAvatar;
++}
++
++base::options::option<bool> &SecondsOption() {
++	return OptionSeconds;
++}
++
++Style CurrentStyle() {
++	return Style(std::clamp(OptionStyle.value(), 0, kStylesCount - 1));
++}
++
++double ScaleDuration(double duration) {
++	return duration * 100. / std::clamp(OptionSpeed.value(), 25, 400);
++}
++
++double AvatarRadius() {
++	return std::clamp(OptionAvatar.value(), 0, 50) / 100.;
++}
++
++bool AvatarIsCircle() {
++	return OptionAvatar.value() >= 50;
++}
++
++double Spring(double t, double bounce) {
++	if (t <= 0.) {
++		return 0.;
++	} else if (t >= 1.) {
++		return 1.;
++	}
++	constexpr auto kDecay = 7.;
++	const auto damping = 1. - 0.6 * std::clamp(bounce, 0., 1.);
++	const auto at = [&](double x) {
++		if (damping > 0.999) {
++			// Критическое затухание: быстрее всего приходит без отскока.
++			return 1. - (1. + kDecay * x) * std::exp(-kDecay * x);
++		}
++		const auto w = kDecay * std::sqrt(1. - damping * damping) / damping;
++		return 1. - std::exp(-kDecay * x)
++			* (std::cos(w * x) + (kDecay / w) * std::sin(w * x));
++	};
++	// Экспонента к концу не доходит до цели на доли процента. Раздаём этот
++	// остаток на всё движение, чтобы последний кадр не дёргался.
++	return at(t) + (1. - at(1.)) * t;
++}
++
++void PaintTransition(
++		QPainter &p,
++		const QPixmap &under,
++		const QPixmap &over,
++		double progress,
++		Style style,
++		int ratio,
++		QColor bg) {
++	const auto underSize = QSizeF(under.size()) / ratio;
++	const auto overSize = QSizeF(over.size()) / ratio;
++	const auto w = overSize.width();
++	const auto h = overSize.height();
++	if (w <= 0. || h <= 0.) {
++		return;
++	}
++
++	// Отскок показываем лёгким увеличением прибывшего экрана. Если увозить
++	// экран дальше края, у другого края открылась бы пустая полоса.
++	const auto q = std::clamp(progress, 0., 1.);
++	const auto overBounce = std::max(progress - 1., 0.) * 0.35;
++	const auto underBounce = std::max(-progress, 0.) * 0.35;
++
++	auto a = Pose(); // under
++	auto b = Pose(); // over
++	switch (style) {
++	case Style::Telegram:
++	case Style::Slide:
++		a.x = -0.3 * w * q;
++		a.dim = 0.18 * q;
++		b.x = w * (1. - q);
++		b.shadow = (q < 1.);
++		break;
++	case Style::Fade:
++		b.opacity = q;
++		break;
++	case Style::Zoom:
++		a.scale = 1. + 0.1 * q;
++		b.scale = 0.84 + 0.16 * q;
++		b.opacity = q * 1.6;
++		break;
++	case Style::Rise:
++		a.scale = 1. - 0.04 * q;
++		a.dim = 0.15 * q;
++		b.y = 0.16 * h * (1. - q);
++		b.opacity = q * 1.6;
++		break;
++	case Style::Depth:
++		a.scale = 1. - 0.12 * q;
++		a.dim = 0.35 * q;
++		b.x = w * (1. - q);
++		b.shadow = (q < 1.);
++		break;
++	case Style::Rotate:
++		// Две соседние грани куба с общим ребром. Дальний край каждой грани
++		// уходит вглубь, поэтому картинка не вылетает на зрителя.
++		a.x = -w * q;
++		a.pivotX = 1.;
++		a.angle = 50. * q;
++		a.dim = 0.4 * q;
++		b.x = w * (1. - q);
++		b.pivotX = 0.;
++		b.angle = -50. * (1. - q);
++		b.dim = 0.4 * (1. - q);
++		break;
++	}
++	a.scale += underBounce;
++	b.scale += overBounce;
++
++	p.save();
++	p.setClipRect(QRectF(QPointF(), overSize), Qt::IntersectClip);
++	const auto coversAll = (q >= 1.) && (b.opacity >= 1.);
++	if (!coversAll) {
++		p.fillRect(QRectF(QPointF(), overSize), bg);
++		PaintLayer(p, under, a, underSize);
++	}
++	if (q > 0.) {
++		PaintLayer(p, over, b, overSize);
++	}
++	p.restore();
++}
++
++} // namespace Plavno
+diff --git a/ui/effects/plavno.h b/ui/effects/plavno.h
+new file mode 100644
+index 0000000..5607036
+--- /dev/null
++++ b/ui/effects/plavno.h
+@@ -0,0 +1,52 @@
++// Plavno: настройки мода и отрисовка переходов.
++#pragma once
++
++#include "base/options.h"
++
++#include <QtGui/QColor>
++
++class QPainter;
++class QPixmap;
++
++namespace Plavno {
++
++enum class Style {
++	Telegram = 0, // Штатный переход, код мода не вмешивается.
++	Slide,
++	Fade,
++	Zoom,
++	Rise,
++	Depth,
++	Rotate,
++};
++inline constexpr auto kStylesCount = 7;
++
++[[nodiscard]] base::options::option<int> &StyleOption();
++[[nodiscard]] base::options::option<int> &DurationOption(); // мс
++[[nodiscard]] base::options::option<int> &BounceOption(); // 0..100
++[[nodiscard]] base::options::option<int> &SpeedOption(); // %, 200 = вдвое быстрее
++[[nodiscard]] base::options::option<int> &AvatarOption(); // 0..50, 50 = круг
++[[nodiscard]] base::options::option<bool> &SecondsOption();
++
++[[nodiscard]] Style CurrentStyle();
++[[nodiscard]] double ScaleDuration(double duration);
++
++// Скругление аватарки в долях её размера; 0.5 означает обычный круг.
++[[nodiscard]] double AvatarRadius();
++[[nodiscard]] bool AvatarIsCircle();
++
++// Затухающая пружина на отрезке [0; 1], в конце всегда ровно 1.
++[[nodiscard]] double Spring(double t, double bounce);
++
++// progress: 0 - виден только under, 1 - только over. Отскок даёт значения
++// чуть за пределами отрезка.
++void PaintTransition(
++	QPainter &p,
++	const QPixmap &under,
++	const QPixmap &over,
++	double progress,
++	Style style,
++	int ratio,
++	QColor bg);
++
++} // namespace Plavno

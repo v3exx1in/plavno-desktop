@@ -1,0 +1,208 @@
+name: Plavno Desktop
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
+  workflow_dispatch:
+concurrency:
+  group: build
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  TB: C:\TB
+jobs:
+  libs1:
+    name: Библиотеки, часть 1
+    runs-on: windows-latest
+    timeout-minutes: 355
+    outputs: { done: "${{ steps.prepare.outputs.done }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: mod }
+      - name: Освободить место
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          exit 0
+      - name: Исходники Telegram Desktop
+        shell: bash
+        run: |
+          mkdir -p "$TB/Libraries" "$TB/ThirdParty"
+          cd "$TB" && git init -q tdesktop && cd tdesktop
+          git remote add origin https://github.com/telegramdesktop/tdesktop.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/mod/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1 --jobs 8
+          git config --global user.email "you@example.com"
+          git config --global user.name "Sample"
+          echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Готовые библиотеки
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          restore-keys: libs-${{ env.HASH }}-
+      - name: Сборка библиотек
+        id: prepare
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          set CARGO_INCREMENTAL=0
+          python -u mod\tools\prepare_libs.py %TB%\tdesktop\Telegram\build\prepare\win.bat 290
+      - name: Убрать промежуточные файлы
+        if: always() && steps.prepare.outcome != 'skipped'
+        shell: bash
+        run: |
+          bash "$TB/tdesktop/Telegram/build/libraries_prune.sh" "$TB/Libraries/win64" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/qt6_windows7/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' || true
+          ls "$TB/Libraries/win64/cache_keys" "$TB/ThirdParty/cache_keys" || true
+          df -h /c
+      - name: Сохранить библиотеки
+        if: always() && steps.prepare.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+  libs2:
+    name: Библиотеки, часть 2
+    runs-on: windows-latest
+    timeout-minutes: 355
+    needs: libs1
+    if: needs.libs1.outputs.done != 'true'
+    outputs: { done: "${{ steps.prepare.outputs.done }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: mod }
+      - name: Освободить место
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          exit 0
+      - name: Исходники Telegram Desktop
+        shell: bash
+        run: |
+          mkdir -p "$TB/Libraries" "$TB/ThirdParty"
+          cd "$TB" && git init -q tdesktop && cd tdesktop
+          git remote add origin https://github.com/telegramdesktop/tdesktop.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/mod/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1 --jobs 8
+          git config --global user.email "you@example.com"
+          git config --global user.name "Sample"
+          echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Готовые библиотеки
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          restore-keys: libs-${{ env.HASH }}-
+      - name: Сборка библиотек
+        id: prepare
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          set CARGO_INCREMENTAL=0
+          python -u mod\tools\prepare_libs.py %TB%\tdesktop\Telegram\build\prepare\win.bat 290
+      - name: Убрать промежуточные файлы
+        if: always() && steps.prepare.outcome != 'skipped'
+        shell: bash
+        run: |
+          bash "$TB/tdesktop/Telegram/build/libraries_prune.sh" "$TB/Libraries/win64" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/qt6_windows7/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' || true
+          ls "$TB/Libraries/win64/cache_keys" "$TB/ThirdParty/cache_keys" || true
+          df -h /c
+      - name: Сохранить библиотеки
+        if: always() && steps.prepare.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+  app:
+    name: Plavno.exe
+    runs-on: windows-latest
+    timeout-minutes: 355
+    needs: [libs1, libs2]
+    if: always() && (needs.libs1.outputs.done == 'true' || needs.libs2.outputs.done == 'true')
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: mod }
+      - name: Освободить место
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          exit 0
+      - name: Исходники Telegram Desktop
+        shell: bash
+        run: |
+          mkdir -p "$TB/Libraries" "$TB/ThirdParty"
+          cd "$TB" && git init -q tdesktop && cd tdesktop
+          git remote add origin https://github.com/telegramdesktop/tdesktop.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/mod/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1 --jobs 8
+          git config --global user.email "you@example.com"
+          git config --global user.name "Sample"
+          echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Готовые библиотеки
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          restore-keys: libs-${{ env.HASH }}-
+      - name: Наложить правки
+        shell: bash
+        run: |
+          cd "$TB/tdesktop"
+          git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-desktop.patch"
+          cd Telegram/lib_ui
+          git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-lib_ui.patch"
+      - name: Настроить проект
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cd /d %TB%\tdesktop\Telegram
+          call configure.bat x64 -D TDESKTOP_API_ID=1 -D TDESKTOP_API_HASH=plavno -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+      - name: Собрать
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cd /d %TB%\tdesktop
+          cmake --build out --config Release --target Telegram --parallel -- /v:minimal "/flp1:errorsonly;logfile=%GITHUB_WORKSPACE%\errors.txt"
+      - name: Показать ошибки
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path errors.txt) {
+            Get-Content errors.txt | Select-Object -Unique -First 25 | ForEach-Object { "::error::$_" }
+          }
+      - name: Проверить запуск
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item C:\TB\tdesktop\out\Release\Telegram.exe out\Plavno.exe
+          $p = Start-Process out\Plavno.exe -ArgumentList '-workdir',"$env:RUNNER_TEMP\plavno" -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { "::error::Plavno закрылся сам, код $($p.ExitCode)"; Get-Content "$env:RUNNER_TEMP\plavno\log.txt" -ErrorAction SilentlyContinue; exit 1 }
+          Stop-Process -Id $p.Id
+          Get-FileHash out\Plavno.exe | Format-List
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: Plavno-Desktop, path: out, if-no-files-found: ignore }
