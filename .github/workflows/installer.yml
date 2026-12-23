@@ -1,0 +1,57 @@
+# Собирает установщик из готового Plavno.exe. Если программа ещё не собрана, проверяет его на заглушке.
+name: Установщик
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'installer/**', '.github/workflows/installer.yml' ]
+  workflow_run:
+    workflows: [ 'Plavno Desktop' ]
+    types: [ completed ]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  setup:
+    name: Plavno-Desktop-Setup.exe
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Взять Plavno.exe
+        id: app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          [ -n "$RUN" ] || RUN=$(gh run list --workflow build.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          mkdir -p out
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --name Plavno-Desktop --dir out
+            echo "real=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Настоящий Plavno.exe из сборки $RUN"
+          else
+            echo "::notice::Plavno.exe ещё не собран, проверка на заглушке"
+          fi
+          ls -la out
+      - name: Заглушка
+        if: steps.app.outputs.real != 'true'
+        shell: pwsh
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:out\Plavno.exe installer\stub.cs
+          exit $LASTEXITCODE
+      - name: Собрать установщик
+        shell: pwsh
+        run: |
+          $d3d = "${env:ProgramFiles(x86)}\Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll"
+          Copy-Item $d3d out\
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\plavno.iss *>&1 | Tee-Object iscc.txt
+          if ($LASTEXITCODE) { "::error title=Inno Setup::" + ((Get-Content iscc.txt -Tail 15) -join '%0A'); exit 1 }
+      - name: Проверить установку и удаление
+        shell: pwsh
+        run: .\installer\test.ps1 -Setup setup\Plavno-Desktop-Setup.exe
+      - uses: actions/upload-artifact@v7
+        if: steps.app.outputs.real == 'true'
+        with: { name: Plavno-Desktop-Setup, path: setup }
