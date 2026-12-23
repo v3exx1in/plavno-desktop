@@ -208,7 +208,8 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path errors.txt) {
-            Get-Content errors.txt | Select-Object -Unique -First 25 | ForEach-Object { "::error::$_" }
+            $t = (Get-Content errors.txt | Select-Object -Unique -First 40) -join "`n"
+            "::error title=Ошибки компиляции::" + $t.Replace('%','%25').Replace("`r",'').Replace("`n",'%0A')
           }
       - name: Проверить запуск
         shell: pwsh
