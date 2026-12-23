@@ -11,6 +11,8 @@ permissions:
   contents: read
 env:
   TB: C:\TB
+  # Утилита для отчётов о сбоях: ей нужна ATL, которой нет для MSVC 14.44.
+  SKIP_DUMPSYMS: "1"
 jobs:
   libs1:
     name: Библиотеки, часть 1
@@ -39,6 +41,11 @@ jobs:
           git config --global user.name "Sample"
           echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
           echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Источник пакетов NuGet
+        shell: cmd
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
       - name: Готовые библиотеки
         id: cache
         uses: actions/cache/restore@v6
@@ -99,6 +106,11 @@ jobs:
           git config --global user.name "Sample"
           echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
           echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Источник пакетов NuGet
+        shell: cmd
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
       - name: Готовые библиотеки
         id: cache
         uses: actions/cache/restore@v6
@@ -158,6 +170,11 @@ jobs:
           git config --global user.name "Sample"
           echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
           echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Источник пакетов NuGet
+        shell: cmd
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
       - name: Готовые библиотеки
         id: cache
         uses: actions/cache/restore@v6
