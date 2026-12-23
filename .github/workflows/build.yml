@@ -202,6 +202,10 @@ jobs:
           git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-desktop.patch"
           cd Telegram/lib_ui
           git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-lib_ui.patch"
+          # Два файла за раз вместо четырёх: на большее не хватает памяти.
+          cd ../..
+          sed -i -E 's#^( +)/MP .*#\1/MP2#' cmake/options_win.cmake
+          grep -nE '^ +/MP2' cmake/options_win.cmake
       - name: Настроить проект
         shell: cmd
         run: |
@@ -213,15 +217,7 @@ jobs:
         run: |
           call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           cd /d %TB%\tdesktop
-          cmake --build out --config Release --target Telegram --parallel -- /v:minimal "/flp1:errorsonly;logfile=%GITHUB_WORKSPACE%\errors.txt"
-      - name: Показать ошибки
-        if: failure()
-        shell: pwsh
-        run: |
-          if (Test-Path errors.txt) {
-            $t = (Get-Content errors.txt | Select-Object -Unique -First 40) -join "`n"
-            "::error title=Ошибки компиляции::" + $t.Replace('%','%25').Replace("`r",'').Replace("`n",'%0A')
-          }
+          python -u "%GITHUB_WORKSPACE%\mod\tools\build_app.py" %TB%\tdesktop "%GITHUB_WORKSPACE%\errors.txt"
       - name: Проверить запуск
         shell: pwsh
         run: |
