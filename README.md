@@ -6,6 +6,7 @@
 - `plavno-desktop.patch`, `plavno-lib_ui.patch`: правки к исходникам Telegram Desktop.
 - `UPSTREAM`: коммит, к которому они применяются.
 - `.github/workflows/build.yml`: сборка `Plavno.exe`.
+- `installer/`: установщик на Inno Setup, собирается в `.github/workflows/installer.yml`.
 
 Ключ Telegram API в репозиторий и сборку не входит. Свой api_id и api_hash
 вводятся в приложении при первом запуске, получить их можно на my.telegram.org.

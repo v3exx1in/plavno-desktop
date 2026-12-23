@@ -2,7 +2,7 @@ name: Plavno Desktop
 on:
   push:
     branches: [ main ]
-    paths-ignore: [ '**.md' ]
+    paths-ignore: [ '**.md', 'installer/**', '.github/workflows/installer.yml' ]
   workflow_dispatch:
 concurrency:
   group: build
