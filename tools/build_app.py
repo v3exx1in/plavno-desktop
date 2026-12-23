@@ -5,6 +5,8 @@
 продолжает с места остановки: готовые части MSBuild не пересобирает.
 """
 import ctypes, os, re, shutil, subprocess, sys, threading, time
+# На машине GitHub вывод по умолчанию в cp1252: русская строка роняла скрипт.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 folder, log = sys.argv[1], sys.argv[2]
 command = sys.argv[3:] or ['cmake', '--build', 'out', '--config', 'Release', '--target', 'Telegram', '--parallel', '2',
                            '--', '/v:minimal', '/flp1:errorsonly;logfile=' + log]
@@ -44,6 +46,7 @@ def usage():
 
 
 threading.Thread(target=watch, daemon=True).start()
+first = ''
 for attempt in (1, 2):
     code = subprocess.call(command, cwd=folder, stdin=subprocess.DEVNULL)
     sample()
@@ -51,13 +54,23 @@ for attempt in (1, 2):
     if code == 0 or not SCARCE.search(errors):
         break
     print('Не хватило памяти или диска, попытка', attempt, flush=True)
+    first = errors
+    os.environ['_CL_'] = '/MP1'  # Дописывается в конец команды cl и отменяет /MP2.
     time.sleep(20)
-size = 0
+size, objects, count = 0, 0, 0
 for base, _, files in os.walk(os.path.join(folder, 'out')):
-    size += sum(os.path.getsize(os.path.join(base, f)) for f in files if os.path.exists(os.path.join(base, f)))
-say('notice', 'Расход', usage() + '\nПапка out: %.1f ГБ, попыток %d' % (size / 2 ** 30, attempt))
+    for f in files:
+        try:
+            n = os.path.getsize(os.path.join(base, f))
+        except OSError:
+            continue
+        size += n
+        if f.endswith('.obj'):
+            objects += n
+            count += 1
+say('notice', 'Расход', usage() + '\nПапка out без сжатия: %.1f ГБ, из них .obj %.1f ГБ (%d шт.), попыток %d' % (size / 2 ** 30, objects / 2 ** 30, count, attempt))
 if code:
-    lines = list(dict.fromkeys(l.strip()[:500] for l in errors.splitlines() if l.strip()))
+    lines = list(dict.fromkeys(l.strip()[:500] for l in (errors + '\n' + first).splitlines() if l.strip()))
     say('error', 'Ошибки компиляции', '\n'.join(lines[:50]) or 'в журнале ошибок пусто')
 sys.stdout.flush()
 os._exit(1 if code else 0)

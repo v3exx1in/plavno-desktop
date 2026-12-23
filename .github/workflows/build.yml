@@ -166,6 +166,9 @@ jobs:
           Remove-Item "$env:LOCALAPPDATA\Docker","C:\ProgramData\DockerDesktop","C:\Program Files\MySQL","C:\Program Files\R","C:\rtools*","C:\tools\php","C:\SeleniumWebDrivers","C:\Program Files\Google\Chrome*","C:\Program Files\Mozilla Firefox*","C:\hostedtoolcache\windows\Go*","C:\hostedtoolcache\windows\Ruby*","C:\hostedtoolcache\windows\PyPy*","C:\hostedtoolcache\windows\Java_*" -Recurse -Force -ErrorAction SilentlyContinue
           # _Instances нужна vswhere, чтобы находить Visual Studio.
           Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          # Здесь только компиляция C++ для x64: остальное с машины не нужно.
+          Remove-Item "C:\hostedtoolcache\windows\CodeQL","C:\Program Files\dotnet","C:\Program Files (x86)\Android","C:\Program Files\Azure Cosmos DB Emulator","C:\Program Files (x86)\Microsoft SDKs\Azure","C:\Program Files\Unity Hub","C:\Program Files (x86)\Google","C:\Program Files\Java","C:\Program Files\Eclipse*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive -PSProvider FileSystem | ForEach-Object { "{0}: свободно {1:N1} ГБ" -f $_.Name, ($_.Free / 1GB) }
           "::notice::Свободно на C: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB)
           exit 0
       - name: Исходники Telegram Desktop
@@ -206,10 +209,13 @@ jobs:
           cd ../..
           sed -i -E 's#^( +)/MP .*#\1/MP2#' cmake/options_win.cmake
           grep -nE '^ +/MP2' cmake/options_win.cmake
+      # Объектные файлы не помещаются на диск, поэтому папка сборки сжатая: новые файлы это наследуют.
       - name: Настроить проект
         shell: cmd
         run: |
           call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          mkdir %TB%\tdesktop\out
+          compact /c /q %TB%\tdesktop\out
           cd /d %TB%\tdesktop\Telegram
           call configure.bat x64 -D TDESKTOP_API_ID=1 -D TDESKTOP_API_HASH=plavno -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
       - name: Собрать
