@@ -4,7 +4,7 @@
 prepare.py помечает сам, поэтому следующее задание продолжит с места остановки.
 При ошибке конец журнала выводится пометкой: её видно без входа в GitHub.
 """
-import collections, os, re, subprocess, sys, threading
+import collections, os, re, shutil, subprocess, sys, threading
 script, minutes = sys.argv[1], int(sys.argv[2])
 process = subprocess.Popen(
     ['cmd', '/c', script, 'silent'],
@@ -42,6 +42,7 @@ reader.join(30)
 if code is None:
     sys.stdout.buffer.write('Время вышло, продолжит следующее задание.\n'.encode('utf-8'))
 elif code:
+    tail.append('Свободно на диске: %.1f ГБ' % (shutil.disk_usage(os.path.dirname(script)).free / 2**30))
     annotate('Строки с ошибками', errors)
     annotate('Конец журнала', tail)
 with open(os.environ['GITHUB_OUTPUT'], 'a') as f:

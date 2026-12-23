@@ -26,7 +26,10 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          Remove-Item "$env:LOCALAPPDATA\Docker","C:\ProgramData\DockerDesktop","C:\Program Files\MySQL","C:\Program Files\R","C:\rtools*","C:\tools\php","C:\SeleniumWebDrivers","C:\Program Files\Google\Chrome*","C:\Program Files\Mozilla Firefox*","C:\hostedtoolcache\windows\Go*","C:\hostedtoolcache\windows\Ruby*","C:\hostedtoolcache\windows\PyPy*","C:\hostedtoolcache\windows\Java_*" -Recurse -Force -ErrorAction SilentlyContinue
+          # _Instances нужна vswhere, чтобы находить Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          "::notice::Свободно на C: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB)
           exit 0
       - name: Исходники Telegram Desktop
         shell: bash
@@ -61,6 +64,7 @@ jobs:
         run: |
           call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           set CARGO_INCREMENTAL=0
+          python mod\tools\small_qt.py %TB%\tdesktop\Telegram\build\prepare\prepare.py || exit /b 1
           python -u mod\tools\prepare_libs.py %TB%\tdesktop\Telegram\build\prepare\win.bat 290
       - name: Убрать промежуточные файлы
         if: always() && steps.prepare.outcome != 'skipped'
@@ -91,7 +95,10 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          Remove-Item "$env:LOCALAPPDATA\Docker","C:\ProgramData\DockerDesktop","C:\Program Files\MySQL","C:\Program Files\R","C:\rtools*","C:\tools\php","C:\SeleniumWebDrivers","C:\Program Files\Google\Chrome*","C:\Program Files\Mozilla Firefox*","C:\hostedtoolcache\windows\Go*","C:\hostedtoolcache\windows\Ruby*","C:\hostedtoolcache\windows\PyPy*","C:\hostedtoolcache\windows\Java_*" -Recurse -Force -ErrorAction SilentlyContinue
+          # _Instances нужна vswhere, чтобы находить Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          "::notice::Свободно на C: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB)
           exit 0
       - name: Исходники Telegram Desktop
         shell: bash
@@ -126,6 +133,7 @@ jobs:
         run: |
           call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           set CARGO_INCREMENTAL=0
+          python mod\tools\small_qt.py %TB%\tdesktop\Telegram\build\prepare\prepare.py || exit /b 1
           python -u mod\tools\prepare_libs.py %TB%\tdesktop\Telegram\build\prepare\win.bat 290
       - name: Убрать промежуточные файлы
         if: always() && steps.prepare.outcome != 'skipped'
@@ -155,7 +163,10 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | Format-Table Name,Free
+          Remove-Item "$env:LOCALAPPDATA\Docker","C:\ProgramData\DockerDesktop","C:\Program Files\MySQL","C:\Program Files\R","C:\rtools*","C:\tools\php","C:\SeleniumWebDrivers","C:\Program Files\Google\Chrome*","C:\Program Files\Mozilla Firefox*","C:\hostedtoolcache\windows\Go*","C:\hostedtoolcache\windows\Ruby*","C:\hostedtoolcache\windows\PyPy*","C:\hostedtoolcache\windows\Java_*" -Recurse -Force -ErrorAction SilentlyContinue
+          # _Instances нужна vswhere, чтобы находить Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          "::notice::Свободно на C: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB)
           exit 0
       - name: Исходники Telegram Desktop
         shell: bash
