@@ -17888,10 +17888,10 @@ index 0000000..74eea72
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_settings.cpp b/Telegram/SourceFiles/plavno/plavno_settings.cpp
 new file mode 100644
-index 0000000..3d58000
+index 0000000..d602d72
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_settings.cpp
-@@ -0,0 +1,977 @@
+@@ -0,0 +1,984 @@
 +#include "plavno/plavno_settings.h"
 +
 +#include "base/timer.h"
@@ -18130,9 +18130,12 @@ index 0000000..3d58000
 +		container,
 +		rpl::single(text),
 +		st::settingsButtonNoIcon));
-+	button->toggleOn(rpl::single(option.value()) | rpl::then(
-+		std::move(resets) | rpl::map([=] { return pointer->defaultValue(); })
-+	));
++	// Настройка может смениться и без переключателя: обои, например,
++	// включаются сами, когда выбран файл.
++	button->toggleOn(rpl::single(option.value()) | rpl::then(rpl::merge(
++		std::move(resets) | rpl::map([=] { return pointer->defaultValue(); }),
++		option.changes() | rpl::map([=] { return pointer->value(); })
++	)));
 +	button->toggledValue() | rpl::on_next([=](bool value) {
 +		if (pointer->value() != value) {
 +			pointer->set(value);
@@ -18438,15 +18441,15 @@ index 0000000..3d58000
 +	AddToggle(
 +		content,
 +		Text(
-+			"Размывать окно, когда я в другой программе",
-+			"Blur the window when I switch away"),
++			"Размывать окно в фоне",
++			"Blur in background"),
 +		::Plavno::CoverOption(),
 +		rpl::never<>());
 +	AddToggle(
 +		content,
 +		Text(
-+			"Прятать окно от снимков и записи экрана",
-+			"Hide the window from screen capture"),
++			"Прятать от снимков экрана",
++			"Hide from screenshots"),
 +		::Plavno::CaptureOption(),
 +		rpl::never<>());
 +	AddToggle(
@@ -18465,11 +18468,15 @@ index 0000000..3d58000
 +		::Plavno::CleanLinksOption(),
 +		rpl::never<>());
 +	AddAbout(content, Text(
-+		"Всё это работает только на твоём компьютере. Из ссылок убираются "
++		"Всё это работает только на твоём компьютере. Окно размывается, когда "
++		"ты переходишь в другую программу. На снимках и записи экрана его не "
++		"будет видно совсем. Из ссылок убираются "
 +		"рекламные метки вроде utm_source и fbclid. Невидимки здесь нет: "
 +		"скрывать прочтение и «в сети» запрещают правила Telegram для "
 +		"сторонних приложений, за это могут отключить ключ или аккаунт.",
-+		"All of this works only on your computer. Ad marks such as utm_source "
++		"All of this works only on your computer. The window is blurred when "
++		"you switch to another app. Screenshots and screen recordings do not "
++		"show it at all. Ad marks such as utm_source "
 +		"and fbclid are removed from links. There is no ghost mode: Telegram "
 +		"rules for third-party apps forbid hiding read and online statuses."));
 +}
@@ -18550,7 +18557,7 @@ index 0000000..3d58000
 +	const auto field = Ui::CreateChild<Ui::NumberInput>(
 +		wrap,
 +		st::defaultInputField,
-+		rpl::single(u"1000"_q),
++		rpl::single(Text("Звёзды", "Stars")),
 +		QString::number(::Plavno::StarsAmountOption().value()),
 +		999'999'999);
 +	wrap->resize(wrap->width(), field->height());
@@ -18911,10 +18918,10 @@ index 0000000..e7513a4
 +} // namespace Settings
 diff --git a/Telegram/SourceFiles/plavno/plavno_snow.cpp b/Telegram/SourceFiles/plavno/plavno_snow.cpp
 new file mode 100644
-index 0000000..d0858f2
+index 0000000..2813426
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_snow.cpp
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,313 @@
 +#include "plavno/plavno_snow.h"
 +
 +#include "base/random.h"
@@ -19062,7 +19069,21 @@ index 0000000..d0858f2
 +	setFocusPolicy(Qt::NoFocus);
 +
 +	parent->sizeValue() | rpl::on_next([=](QSize size) {
++		// Снежинки могли появиться, пока окно было ещё крошечным:
++		// вместе с окном растягивается и снег, иначе он падал бы полосой.
++		const auto was = std::max(height(), 1);
++		const auto now = std::max(size.height(), 1);
 +		setGeometry(QRect(QPoint(), size));
++		if (was != now) {
++			for (auto &flake : _flakes) {
++				if (was < 100) {
++					flake.y = Random() * now;
++				} else if (flake.y > 0.) {
++					flake.y *= now / double(was);
++				}
++			}
++			update();
++		}
 +	}, lifetime());
 +
 +	rpl::merge(
