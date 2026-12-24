@@ -3,7 +3,7 @@
 Сначала запускаются генераторы (стили, языки, схема), потом каждый проект
 компилирует свои изменённые .cpp без сборки зависимостей и без компоновки.
 """
-import glob, os, re, subprocess, sys
+import glob, os, re, subprocess, sys, time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 root, mod = sys.argv[1], sys.argv[2]
 out = os.path.join(root, 'out')
@@ -45,10 +45,18 @@ found = set()
 for path, files in projects.items():
     print('проект', os.path.basename(path), len(files), flush=True)
     found |= {norm(os.path.join(os.path.dirname(path), f)) for f in files}
-    # Без ContinueOnError: cl сам доходит до конца списка файлов.
+    # Список через переменную среды: в командной строке msbuild делит его по ';'.
+    started = time.time()
     code = subprocess.call(['msbuild', path, '/t:ClCompile', '/p:BuildProjectReferences=false',
-                            '/p:SelectedFiles=' + '%3B'.join(files),
-                            '/flp1:errorsonly;logfile=' + log] + common)
+                            '/flp1:errorsonly;logfile=' + log] + common,
+                           env=dict(os.environ, SelectedFiles=';'.join(files)))
+    fresh = {os.path.basename(p)[:-4].lower() for p in glob.glob(os.path.join(out, '**', '*.obj'), recursive=True)
+             if os.path.getmtime(p) >= started - 2}
+    missing = [f for f in files if os.path.splitext(os.path.basename(f))[0].lower() not in fresh]
+    print('скомпилировано', len(files) - len(missing), 'из', len(files), flush=True)
+    if missing and not code:
+        failed = True
+        errors.append(' error : не скомпилированы ' + ', '.join(map(os.path.basename, missing)))
     if code:
         failed = True
     if os.path.exists(log):
