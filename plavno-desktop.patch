@@ -17888,10 +17888,10 @@ index 0000000..74eea72
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_settings.cpp b/Telegram/SourceFiles/plavno/plavno_settings.cpp
 new file mode 100644
-index 0000000..dbeb476
+index 0000000..3d58000
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_settings.cpp
-@@ -0,0 +1,971 @@
+@@ -0,0 +1,977 @@
 +#include "plavno/plavno_settings.h"
 +
 +#include "base/timer.h"
@@ -18543,14 +18543,20 @@ index 0000000..dbeb476
 +	Ui::AddSubsectionTitle(content, rpl::single(Text(
 +		"Сколько звёзд",
 +		"Number of stars")));
-+	const auto field = content->add(
-+		object_ptr<Ui::NumberInput>(
-+			content,
-+			st::defaultInputField,
-+			rpl::single(u"1000"_q),
-+			QString::number(::Plavno::StarsAmountOption().value()),
-+			999'999'999),
++	// Поле основано на QLineEdit, в список его можно добавить только в обёртке.
++	const auto wrap = content->add(
++		object_ptr<Ui::RpWidget>(content),
 +		st::boxRowPadding);
++	const auto field = Ui::CreateChild<Ui::NumberInput>(
++		wrap,
++		st::defaultInputField,
++		rpl::single(u"1000"_q),
++		QString::number(::Plavno::StarsAmountOption().value()),
++		999'999'999);
++	wrap->resize(wrap->width(), field->height());
++	wrap->widthValue() | rpl::on_next([=](int width) {
++		field->setGeometry(0, 0, width, field->height());
++	}, wrap->lifetime());
 +	QObject::connect(field, &Ui::MaskedInputField::changed, [=] {
 +		::Plavno::StarsAmountOption().set(field->getLastText().toInt());
 +	});
@@ -19246,10 +19252,10 @@ index 0000000..96a3e8b
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_storage.cpp b/Telegram/SourceFiles/plavno/plavno_storage.cpp
 new file mode 100644
-index 0000000..14758dd
+index 0000000..58b5cc8
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_storage.cpp
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,111 @@
 +#include "plavno/plavno_storage.h"
 +
 +#include "settings.h"
@@ -19260,8 +19266,7 @@ index 0000000..14758dd
 +#include <QtCore/QSaveFile>
 +
 +#ifdef Q_OS_WIN
-+#include "base/platform/win/base_windows_h.h"
-+
++#include <windows.h>
 +#include <wincrypt.h>
 +#include <dpapi.h>
 +

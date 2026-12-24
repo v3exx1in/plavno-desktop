@@ -5,7 +5,7 @@ on:
     paths-ignore: [ '**.md', 'installer/**', '.github/workflows/installer.yml' ]
   workflow_dispatch:
 concurrency:
-  group: build
+  group: build-${{ github.sha }}
   cancel-in-progress: false
 permissions:
   contents: read
