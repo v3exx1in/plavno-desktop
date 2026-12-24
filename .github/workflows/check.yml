@@ -1,0 +1,86 @@
+# Быстрая проверка: компилирует только изменённые файлы, без готовой программы.
+name: Быстрая проверка
+on:
+  push:
+    branches: [ next ]
+  workflow_dispatch:
+concurrency:
+  group: check
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  TB: C:\TB
+  SKIP_DUMPSYMS: "1"
+jobs:
+  app:
+    name: Изменённые файлы
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: mod }
+      - name: Освободить место
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\tools\kotlinc","C:\Program Files\PostgreSQL","C:\Program Files\MongoDB","C:\selenium","C:\Program Files (x86)\Google\Chrome*" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "$env:LOCALAPPDATA\Docker","C:\ProgramData\DockerDesktop","C:\Program Files\MySQL","C:\Program Files\R","C:\rtools*","C:\tools\php","C:\SeleniumWebDrivers","C:\Program Files\Google\Chrome*","C:\Program Files\Mozilla Firefox*","C:\hostedtoolcache\windows\Go*","C:\hostedtoolcache\windows\Ruby*","C:\hostedtoolcache\windows\PyPy*","C:\hostedtoolcache\windows\Java_*" -Recurse -Force -ErrorAction SilentlyContinue
+          # _Instances нужна vswhere, чтобы находить Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          # Здесь только компиляция C++ для x64: остальное с машины не нужно.
+          Remove-Item "C:\hostedtoolcache\windows\CodeQL","C:\Program Files\dotnet","C:\Program Files (x86)\Android","C:\Program Files\Azure Cosmos DB Emulator","C:\Program Files (x86)\Microsoft SDKs\Azure","C:\Program Files\Unity Hub","C:\Program Files (x86)\Google","C:\Program Files\Java","C:\Program Files\Eclipse*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive -PSProvider FileSystem | ForEach-Object { "{0}: свободно {1:N1} ГБ" -f $_.Name, ($_.Free / 1GB) }
+          "::notice::Свободно на C: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB)
+          exit 0
+      - name: Исходники Telegram Desktop
+        shell: bash
+        run: |
+          mkdir -p "$TB/Libraries" "$TB/ThirdParty"
+          cd "$TB" && git init -q tdesktop && cd tdesktop
+          git remote add origin https://github.com/telegramdesktop/tdesktop.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/mod/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1 --jobs 8
+          git config --global user.email "you@example.com"
+          git config --global user.name "Sample"
+          echo "HASH=$(sha256sum Telegram/build/prepare/prepare.py | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "VCVARS=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)\VC\Auxiliary\Build\vcvars64.bat" >> "$GITHUB_ENV"
+      - name: Источник пакетов NuGet
+        shell: cmd
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+      - name: Готовые библиотеки
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TB\Libraries
+            C:\TB\ThirdParty
+          key: libs-${{ env.HASH }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          restore-keys: libs-${{ env.HASH }}-
+      - name: Наложить правки
+        shell: bash
+        run: |
+          cd "$TB/tdesktop"
+          git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-desktop.patch"
+          cd Telegram/lib_ui
+          git apply --ignore-whitespace "$GITHUB_WORKSPACE/mod/plavno-lib_ui.patch"
+          # Два файла за раз вместо четырёх: на большее не хватает памяти.
+          cd ../..
+          sed -i -E 's#^( +)/MP .*#\1/MP2#' cmake/options_win.cmake
+          grep -nE '^ +/MP2' cmake/options_win.cmake
+      # Объектные файлы не помещаются на диск, поэтому папка сборки сжатая: новые файлы это наследуют.
+      - name: Настроить проект
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          mkdir %TB%\tdesktop\out
+          compact /c /q %TB%\tdesktop\out
+          cd /d %TB%\tdesktop\Telegram
+          call configure.bat x64 -D TDESKTOP_API_ID=1 -D TDESKTOP_API_HASH=plavno -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+      - name: Компиляция изменённых файлов
+        shell: cmd
+        run: |
+          call "%VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          python -u "%GITHUB_WORKSPACE%\mod\tools\check_files.py" %TB%\tdesktop "%GITHUB_WORKSPACE%\mod"

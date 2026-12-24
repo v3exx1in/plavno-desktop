@@ -1,11 +1,25 @@
 diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
-index 7152f84..1f12db5 100644
+index 7152f84..ea67b44 100644
 --- a/Telegram/CMakeLists.txt
 +++ b/Telegram/CMakeLists.txt
-@@ -2206,6 +2206,10 @@ PRIVATE
+@@ -2206,6 +2206,24 @@ PRIVATE
      settings/sections/settings_dictation.h
      settings/sections/settings_dictation_header.cpp
      settings/sections/settings_dictation_header.h
++    plavno/plavno_colors.cpp
++    plavno/plavno_colors.h
++    plavno/plavno_deleted.cpp
++    plavno/plavno_deleted.h
++    plavno/plavno_extras.cpp
++    plavno/plavno_extras.h
++    plavno/plavno_snow.cpp
++    plavno/plavno_snow.h
++    plavno/plavno_storage.cpp
++    plavno/plavno_storage.h
++    plavno/plavno_streak.cpp
++    plavno/plavno_streak.h
++    plavno/plavno_wallpaper.cpp
++    plavno/plavno_wallpaper.h
 +    plavno/plavno_key.cpp
 +    plavno/plavno_key.h
 +    plavno/plavno_settings.cpp
@@ -16197,10 +16211,18 @@ index 744cbc1..ba6cff0 100644
  	static const char *gGuidStr = "{E51FB841-8C0B-4EF9-9E9E-5A0078567627}";
  #endif // OS_MAC_STORE
 diff --git a/Telegram/SourceFiles/core/application.cpp b/Telegram/SourceFiles/core/application.cpp
-index b748585..98f357c 100644
+index b748585..a2d2928 100644
 --- a/Telegram/SourceFiles/core/application.cpp
 +++ b/Telegram/SourceFiles/core/application.cpp
-@@ -155,6 +155,7 @@ base::options::toggle OptionSkipUrlSchemeRegister({
+@@ -80,6 +80,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "media/system_media_controls_manager.h"
+ #include "window/notifications_manager.h"
+ #include "window/themes/window_theme.h"
++#include "plavno/plavno_extras.h"
+ #include "ui/widgets/tooltip.h"
+ #include "ui/gl/gl_detection.h"
+ #include "ui/text/text.h"
+@@ -155,6 +156,7 @@ base::options::toggle OptionSkipUrlSchemeRegister({
  	.id = kOptionSkipUrlSchemeRegister,
  	.name = "Skip URL scheme register",
  	.description = "Don't re-register tg:// URL scheme on autoupdate.",
@@ -16208,6 +16230,36 @@ index b748585..98f357c 100644
  });
  
  } // namespace
+@@ -326,6 +328,7 @@ void Application::run() {
+ 
+ 	startLocalStorage();
+ 
++	::Plavno::LoadFont();
+ 	style::SetCustomFont(settings().customFontFamily());
+ 	style::internal::StartFonts();
+ 
+diff --git a/Telegram/SourceFiles/core/file_utilities.cpp b/Telegram/SourceFiles/core/file_utilities.cpp
+index efff3a4..98cb606 100644
+--- a/Telegram/SourceFiles/core/file_utilities.cpp
++++ b/Telegram/SourceFiles/core/file_utilities.cpp
+@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "core/file_utilities.h"
+ 
++#include "plavno/plavno_extras.h"
+ #include "base/platform/base_platform_file_utilities.h"
+ #include "base/qthelp_regex.h"
+ #include "base/unixtime.h"
+@@ -198,7 +199,8 @@ void ShowUnsupportedUrl() {
+ }
+ 
+ void OpenUrl(const QString &url) {
+-	OpenUrlWithOwnAutoLogin(UrlWithoutWebAuthTokens(url));
++	OpenUrlWithOwnAutoLogin(
++		::Plavno::CleanLink(UrlWithoutWebAuthTokens(url)));
+ }
+ 
+ void OpenUrlWithOwnAutoLogin(const QString &url) {
 diff --git a/Telegram/SourceFiles/core/version.h b/Telegram/SourceFiles/core/version.h
 index a1904dd..ce69bf4 100644
 --- a/Telegram/SourceFiles/core/version.h
@@ -16287,19 +16339,182 @@ index 9d98218..82c8994 100644
  	} else {
  		peer->ensureEmptyUserpic()->paintCircle(p, 0, 0, size, size);
  	}
+diff --git a/Telegram/SourceFiles/data/data_session.cpp b/Telegram/SourceFiles/data/data_session.cpp
+index 19f0376..c39ac59 100644
+--- a/Telegram/SourceFiles/data/data_session.cpp
++++ b/Telegram/SourceFiles/data/data_session.cpp
+@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "base/unixtime.h"
+ #include "boxes/abstract_box.h"
+ #include "chat_helpers/stickers_lottie.h"
++#include "plavno/plavno_deleted.h"
++#include "plavno/plavno_streak.h"
+ #include "core/application.h"
+ #include "core/core_settings.h"
+ #include "core/mime_type.h" // Core::IsMimeSticker
+@@ -3273,6 +3275,7 @@ void Session::registerMessage(not_null<HistoryItem*> item) {
+ 	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
+ 		_nonChannelMessages.emplace(itemId, item);
+ 	}
++	::Plavno::StreakNote(item);
+ }
+ 
+ void Session::registerMessageTTL(TimeId when, not_null<HistoryItem*> item) {
+@@ -3469,6 +3472,9 @@ void Session::processMessagesDeleted(
+ 		if (list && i != list->end()) {
+ 			const auto history = i->second->history();
+ 			history->rememberDeletedMessage(messageId.v);
++			if (::Plavno::KeepDeleted(i->second)) {
++				continue;
++			}
+ 			toDestroy.push_back(i->second);
+ 			historiesToCheck.emplace(history);
+ 		} else if (affected) {
+@@ -3495,6 +3501,9 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
+ 	for (const auto &messageId : data) {
+ 		if (const auto item = nonChannelMessage(messageId.v)) {
+ 			const auto history = item->history();
++			if (::Plavno::KeepDeleted(item)) {
++				continue;
++			}
+ 			toDestroy.push_back(item);
+ 			historiesToCheck.emplace(history);
+ 		}
+diff --git a/Telegram/SourceFiles/dialogs/ui/dialogs_layout.cpp b/Telegram/SourceFiles/dialogs/ui/dialogs_layout.cpp
+index 0a46597..34d26f1 100644
+--- a/Telegram/SourceFiles/dialogs/ui/dialogs_layout.cpp
++++ b/Telegram/SourceFiles/dialogs/ui/dialogs_layout.cpp
+@@ -32,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "history/history_unread_things.h"
+ #include "lang/lang_keys.h"
+ #include "main/main_session.h"
++#include "plavno/plavno_extras.h"
++#include "plavno/plavno_streak.h"
+ #include "storage/localstorage.h"
+ #include "support/support_helper.h"
+ #include "ui/text/text_options.h"
+@@ -82,6 +84,33 @@ const auto kPsaBadgePrefix = "cloud_lng_badge_psa_";
+ 		&& !history->amMonoforumAdmin();
+ }
+ 
++// Plavno: полоска вместо текста сообщения. Длина не зависит от текста,
++// чтобы по ней ничего нельзя было угадать.
++void PaintHiddenPreview(
++		QPainter &p,
++		QRect rect,
++		const PaintContext &context) {
++	const auto height = st::dialogsTextFont->height / 2;
++	auto hq = PainterHighQualityEnabler(p);
++	const auto was = p.opacity();
++	p.setOpacity(was * 0.35);
++	p.setPen(Qt::NoPen);
++	p.setBrush(context.active
++		? st::dialogsTextFgActive
++		: context.selected
++		? st::dialogsTextFgOver
++		: st::dialogsTextFg);
++	p.drawRoundedRect(
++		QRect(
++			rect.x(),
++			rect.y() + (st::dialogsTextFont->height - height) / 2,
++			rect.width() * 3 / 5,
++			height),
++		height / 2.,
++		height / 2.);
++	p.setOpacity(was);
++}
++
+ void PaintRowTopRight(
+ 		QPainter &p,
+ 		const QString &text,
+@@ -977,6 +1006,11 @@ void PaintRow(
+ 					- muteIcon.width()
+ 					- st::dialogsMuteIconSkip);
+ 		}
++		const auto streakPeer = (history && !context.search)
++			? history->peer.get()
++			: nullptr;
++		const auto streakWidth = ::Plavno::StreakWidth(streakPeer);
++		rectForName.setWidth(rectForName.width() - streakWidth);
+ 		auto badgeWidth = 0;
+ 		if ((history || sublist) && !context.search) {
+ 			const auto widthBefore = rectForName.width();
+@@ -993,6 +1027,17 @@ void PaintRow(
+ 			.availableWidth = rectForName.width(),
+ 			.elisionLines = 1,
+ 		});
++		if (streakWidth > 0) {
++			::Plavno::PaintStreak(
++				p,
++				streakPeer,
++				(rectForName.left()
++					+ std::min(rowName.maxWidth(), rectForName.width())
++					+ badgeWidth),
++				rectForName.top(),
++				st::semiboldFont->height,
++				context.active);
++		}
+ 		if (drawMuteIcon) {
+ 			const auto &muteIcon = ThreeStateIcon(
+ 				st::dialogsMuteIcon,
+@@ -1004,6 +1049,7 @@ void PaintRow(
+ 			const auto muteLeft = rectForName.left()
+ 				+ nameW
+ 				+ badgeWidth
++				+ streakWidth
+ 				+ st::dialogsMuteIconSkip;
+ 			const auto muteTop = rectForName.top()
+ 				+ (st::semiboldFont->height - muteIcon.height()) / 2;
+@@ -1291,7 +1337,11 @@ void RowPainter::Paint(
+ 			if ((forum || monoforum) && !plain) {
+ 				rect.setHeight(context.st->topicsHeight + rect.height());
+ 			}
+-			view->paint(p, rect, context);
++			if (::Plavno::HidePreviewsOption().value()) {
++				PaintHiddenPreview(p, rect, context);
++			} else {
++				view->paint(p, rect, context);
++			}
+ 		}
+ 	};
+ 	PaintRow(
+diff --git a/Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp b/Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp
+index d4e3721..e68de5d 100644
+--- a/Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp
++++ b/Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp
+@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "main/main_session.h"
+ #include "media/stories/media_stories_post.h"
+ #include "media/stories/media_stories_stealth.h"
++#include "plavno/plavno_extras.h"
+ #include "ui/dynamic_image.h"
+ #include "ui/dynamic_thumbnails.h"
+ #include "window/window_session_controller.h"
+@@ -172,6 +173,9 @@ void State::applyUploads(Content &result, Userpics &userpics) {
+ rpl::producer<Content> ContentForSession(
+ 		not_null<Main::Session*> session,
+ 		Data::StorySourcesList list) {
++	if (::Plavno::HideStoriesOption().value()) {
++		return rpl::single(Content());
++	}
+ 	return [=](auto consumer) {
+ 		auto result = rpl::lifetime();
+ 		const auto stories = &session->data().stories();
 diff --git a/Telegram/SourceFiles/history/view/history_view_bottom_info.cpp b/Telegram/SourceFiles/history/view/history_view_bottom_info.cpp
-index 548898b..9677efc 100644
+index 548898b..a775039 100644
 --- a/Telegram/SourceFiles/history/view/history_view_bottom_info.cpp
 +++ b/Telegram/SourceFiles/history/view/history_view_bottom_info.cpp
-@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+@@ -23,6 +23,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
  #include "history/history_item_helpers.h"
  #include "lang/lang_keys.h"
  #include "main/main_session.h"
++#include "plavno/plavno_deleted.h"
++#include "plavno/plavno_key.h"
 +#include "ui/effects/plavno.h"
  #include "ui/chat/chat_style.h"
  #include "ui/chat/message_bubble.h"
  #include "ui/effects/reaction_fly_animation.h"
-@@ -70,6 +71,15 @@ namespace {
+@@ -70,6 +73,15 @@ namespace {
  	return map.back().text;
  }
  
@@ -16315,15 +16530,85 @@ index 548898b..9677efc 100644
  [[nodiscard]] QString FormatEditedDate(QDateTime sent, QDateTime edited) {
  	const auto today = QDateTime::currentDateTime().date();
  	const auto time = QLocale().toString(edited.time(), QLocale::ShortFormat);
-@@ -536,7 +546,7 @@ void BottomInfo::layoutDateText() {
+@@ -531,12 +543,15 @@ void BottomInfo::layoutDateText() {
+ 		: QString();
+ 	const auto author = _data.author;
+ 	const auto prefix = !author.isEmpty() ? u", "_q : QString();
+-	const auto date = editedPrimary
++	const auto deleted = (_data.flags & Data::Flag::PlavnoDeleted)
++		? ::Plavno::Text("удалено ", "deleted ")
++		: QString();
++	const auto date = deleted + (editedPrimary
+ 		? FormatEditedDate(_data.date, _data.editedDate)
  		: edited + ((_data.flags
  			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
  		? Ui::FormatDateTimeSavedFrom(_data.date)
 -		: QLocale().toString(_data.date.time(), QLocale::ShortFormat));
-+		: PlavnoTime(_data.date.time()));
++		: PlavnoTime(_data.date.time())));
  	const auto afterAuthor = prefix + date;
  	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
  	const auto authorWidth = st::msgDateFont->width(author);
+@@ -702,6 +717,9 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
+ 	if (message->context() == Context::Replies) {
+ 		result.flags |= Flag::RepliesContext;
+ 	}
++	if (::Plavno::IsDeleted(item)) {
++		result.flags |= Flag::PlavnoDeleted;
++	}
+ 	if (item->isSponsored()) {
+ 		result.flags |= Flag::Sponsored;
+ 	}
+diff --git a/Telegram/SourceFiles/history/view/history_view_bottom_info.h b/Telegram/SourceFiles/history/view/history_view_bottom_info.h
+index 453f7a0..45ea8f4 100644
+--- a/Telegram/SourceFiles/history/view/history_view_bottom_info.h
++++ b/Telegram/SourceFiles/history/view/history_view_bottom_info.h
+@@ -50,6 +50,7 @@ public:
+ 			Ephemeral      = 0x1000,
+ 			Updated        = 0x2000,
+ 			FullDate       = 0x4000,
++			PlavnoDeleted  = 0x8000,
+ 			//Unread, // We don't want to pass and update it in Date for now.
+ 		};
+ 		friend inline constexpr bool is_flag_type(Flag) { return true; };
+diff --git a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
+index 8e52484..b05c53f 100644
+--- a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
+@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "mainwidget.h"
+ #include "mainwindow.h"
+ #include "mtproto/mtproto_config.h"
++#include "plavno/plavno_streak.h"
+ #include "storage/storage_media_prepare.h"
+ #include "storage/storage_shared_media.h"
+ #include "support/support_helper.h"
+@@ -722,6 +723,8 @@ void TopBarWidget::paintTopBar(QPainter &p) {
+ 				&& namePeer->isSpamMarked()),
+ 		});
+ 		namewidth -= badgeWidth;
++		const auto streakWidth = ::Plavno::StreakWidth(namePeer);
++		namewidth -= streakWidth;
+ 
+ 		p.setPen(st::dialogsNameFg);
+ 		_title.draw(p, {
+@@ -729,6 +732,17 @@ void TopBarWidget::paintTopBar(QPainter &p) {
+ 			.availableWidth = namewidth,
+ 			.elisionLines = 1,
+ 		});
++		if (streakWidth > 0) {
++			::Plavno::PaintStreak(
++				p,
++				namePeer,
++				(nameleft
++					+ std::min(_title.maxWidth(), namewidth)
++					+ badgeWidth),
++				nametop,
++				st::msgNameStyle.font->height,
++				false);
++		}
+ 
+ 		p.setFont(st::dialogsTextFont);
+ 		if (!paintConnectingState(p, statusleft, statustop, width())
 diff --git a/Telegram/SourceFiles/intro/intro_phone.cpp b/Telegram/SourceFiles/intro/intro_phone.cpp
 index ffb5513..e57ac23 100644
 --- a/Telegram/SourceFiles/intro/intro_phone.cpp
@@ -16560,6 +16845,853 @@ index 0c85942..1cc78a1 100644
  	: public ::Microsoft::WRL::RuntimeClass<
  		::Microsoft::WRL::RuntimeClassFlags<::Microsoft::WRL::ClassicCom>,
  		INotificationActivationCallback,
+diff --git a/Telegram/SourceFiles/plavno/plavno_colors.cpp b/Telegram/SourceFiles/plavno/plavno_colors.cpp
+new file mode 100644
+index 0000000..3743390
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_colors.cpp
+@@ -0,0 +1,197 @@
++#include "plavno/plavno_colors.h"
++
++#include "plavno/plavno_key.h"
++#include "ui/style/style_core_palette.h"
++
++#include "styles/palette.h"
++
++namespace Plavno {
++namespace {
++
++using Option = base::options::option<QString>;
++
++Option OptionAccent({
++	.id = "plavno-color-accent",
++	.name = "Plavno: accent color",
++});
++Option OptionOutBubble({
++	.id = "plavno-color-out-bubble",
++	.name = "Plavno: my bubbles color",
++});
++Option OptionOutText({
++	.id = "plavno-color-out-text",
++	.name = "Plavno: my text color",
++});
++Option OptionInBubble({
++	.id = "plavno-color-in-bubble",
++	.name = "Plavno: other bubbles color",
++});
++Option OptionInText({
++	.id = "plavno-color-in-text",
++	.name = "Plavno: other text color",
++});
++Option OptionList({
++	.id = "plavno-color-list",
++	.name = "Plavno: chats list background",
++});
++Option OptionName({
++	.id = "plavno-color-name",
++	.name = "Plavno: chat names color",
++});
++Option OptionCompose({
++	.id = "plavno-color-compose",
++	.name = "Plavno: message field background",
++});
++
++struct Key {
++	Key(
++		Option &option,
++		const char *name,
++		style::color color,
++		int darker = 100)
++	: option(&option)
++	, name(name)
++	, color(color)
++	, darker(darker) {
++	}
++
++	not_null<Option*> option;
++	const char *name = nullptr;
++	style::color color;
++	int darker = 100; // 100 = сам цвет, больше = темнее.
++
++	// Цвет самой темы и то, что поставлено сейчас.
++	QColor base;
++	QColor applied;
++};
++
++[[nodiscard]] std::vector<Key> &Keys() {
++	static auto Result = std::vector<Key>{
++		{ OptionAccent, "windowBgActive", st::windowBgActive },
++		{ OptionAccent, "windowActiveTextFg", st::windowActiveTextFg },
++		{ OptionAccent, "activeButtonBg", st::activeButtonBg },
++		{ OptionAccent, "activeButtonBgOver", st::activeButtonBgOver, 108 },
++		{ OptionAccent, "activeButtonBgRipple", st::activeButtonBgRipple, 120 },
++		{ OptionAccent, "activeLineFg", st::activeLineFg },
++		{ OptionAccent, "lightButtonFg", st::lightButtonFg },
++		{ OptionAccent, "dialogsBgActive", st::dialogsBgActive },
++		{ OptionAccent, "dialogsUnreadBg", st::dialogsUnreadBg },
++		{ OptionAccent, "historySendIconFg", st::historySendIconFg },
++		{ OptionAccent, "mediaPlayerActiveFg", st::mediaPlayerActiveFg },
++		{ OptionAccent, "msgFileInBg", st::msgFileInBg },
++		{ OptionAccent, "historyLinkInFg", st::historyLinkInFg },
++		{ OptionOutBubble, "msgOutBg", st::msgOutBg },
++		{ OptionOutBubble, "msgOutBgSelected", st::msgOutBgSelected, 125 },
++		{ OptionOutText, "historyTextOutFg", st::historyTextOutFg },
++		{ OptionInBubble, "msgInBg", st::msgInBg },
++		{ OptionInBubble, "msgInBgSelected", st::msgInBgSelected, 125 },
++		{ OptionInText, "historyTextInFg", st::historyTextInFg },
++		{ OptionList, "dialogsBg", st::dialogsBg },
++		{ OptionList, "dialogsBgOver", st::dialogsBgOver, 108 },
++		{ OptionName, "dialogsNameFg", st::dialogsNameFg },
++		{ OptionCompose, "historyComposeAreaBg", st::historyComposeAreaBg },
++	};
++	return Result;
++}
++
++} // namespace
++
++std::vector<ColorSlot> ColorSlots() {
++	return {
++		{
++			Text("Кнопки, ссылки, выделение", "Buttons, links, selection"),
++			&OptionAccent,
++			[] { return st::windowBgActive->c; },
++		},
++		{
++			Text("Мои сообщения", "My messages"),
++			&OptionOutBubble,
++			[] { return st::msgOutBg->c; },
++		},
++		{
++			Text("Текст моих сообщений", "My messages text"),
++			&OptionOutText,
++			[] { return st::historyTextOutFg->c; },
++		},
++		{
++			Text("Чужие сообщения", "Other messages"),
++			&OptionInBubble,
++			[] { return st::msgInBg->c; },
++		},
++		{
++			Text("Текст чужих сообщений", "Other messages text"),
++			&OptionInText,
++			[] { return st::historyTextInFg->c; },
++		},
++		{
++			Text("Фон списка чатов", "Chat list background"),
++			&OptionList,
++			[] { return st::dialogsBg->c; },
++		},
++		{
++			Text("Имена в списке чатов", "Names in the chat list"),
++			&OptionName,
++			[] { return st::dialogsNameFg->c; },
++		},
++		{
++			Text("Поле ввода", "Message field"),
++			&OptionCompose,
++			[] { return st::historyComposeAreaBg->c; },
++		},
++	};
++}
++
++bool ApplyColors() {
++	auto changed = false;
++	for (auto &key : Keys()) {
++		const auto now = key.color->c;
++		if (!key.applied.isValid() || now != key.applied) {
++			// Тема сменилась: запоминаем её собственный цвет.
++			key.base = now;
++		}
++		const auto chosen = QColor(key.option->value());
++		const auto shade = !chosen.isValid()
++			? key.base
++			: (key.darker == 100)
++			? chosen
++			: chosen.darker(key.darker);
++		// В палитре по 8 бит на канал, приводим к тому же виду.
++		const auto target = QColor::fromRgba(shade.rgba());
++		if (target != now) {
++			style::main_palette::setColor(
++				QLatin1String(key.name),
++				uchar(target.red()),
++				uchar(target.green()),
++				uchar(target.blue()),
++				uchar(target.alpha()));
++			changed = true;
++		}
++		// Читаем обратно, чтобы сравнение не зависело от вида QColor.
++		key.applied = key.color->c;
++	}
++	if (changed) {
++		// load() заодно сбрасывает значки, раскрашенные старыми цветами.
++		style::main_palette::load(style::main_palette::save());
++	}
++	return changed;
++}
++
++QByteArray SaveThemePalette() {
++	auto result = style::main_palette::save();
++	for (const auto &key : Keys()) {
++		const auto index = style::main_palette::indexOfColor(key.color);
++		if (!key.applied.isValid()
++			|| (key.color->c != key.applied)
++			|| (index < 0)
++			|| ((index + 1) * 4 > result.size())) {
++			continue;
++		}
++		result[index * 4 + 0] = char(uchar(key.base.red()));
++		result[index * 4 + 1] = char(uchar(key.base.green()));
++		result[index * 4 + 2] = char(uchar(key.base.blue()));
++		result[index * 4 + 3] = char(uchar(key.base.alpha()));
++	}
++	return result;
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_colors.h b/Telegram/SourceFiles/plavno/plavno_colors.h
+new file mode 100644
+index 0000000..be968ab
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_colors.h
+@@ -0,0 +1,23 @@
++// Plavno: свои цвета поверх любой темы.
++#pragma once
++
++#include "base/options.h"
++
++namespace Plavno {
++
++struct ColorSlot {
++	QString title;
++	not_null<base::options::option<QString>*> option;
++	Fn<QColor()> current;
++};
++
++[[nodiscard]] std::vector<ColorSlot> ColorSlots();
++
++// Накладывает выбранные цвета на палитру темы. Возвращает true, если
++// что-то изменилось.
++bool ApplyColors();
++
++// Палитра без цветов мода: её Telegram сохраняет как тему.
++[[nodiscard]] QByteArray SaveThemePalette();
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_deleted.cpp b/Telegram/SourceFiles/plavno/plavno_deleted.cpp
+new file mode 100644
+index 0000000..d1be8df
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_deleted.cpp
+@@ -0,0 +1,226 @@
++#include "plavno/plavno_deleted.h"
++
++#include "base/unixtime.h"
++#include "data/data_histories.h"
++#include "data/data_media_types.h"
++#include "data/data_peer.h"
++#include "data/data_session.h"
++#include "history/history.h"
++#include "history/history_item.h"
++#include "lang/lang_keys.h"
++#include "main/main_session.h"
++#include "plavno/plavno_key.h"
++#include "plavno/plavno_storage.h"
++#include "ui/layers/generic_box.h"
++#include "ui/text/text_utilities.h"
++#include "ui/vertical_list.h"
++#include "ui/widgets/buttons.h"
++#include "ui/widgets/labels.h"
++#include "ui/wrap/vertical_layout.h"
++
++#include "styles/style_boxes.h"
++#include "styles/style_layers.h"
++#include "styles/style_widgets.h"
++
++#include <QtCore/QFile>
++#include <QtCore/QJsonDocument>
++#include <QtCore/QJsonObject>
++#include <QtCore/QLocale>
++#include <QtCore/QSaveFile>
++
++#include <set>
++
++namespace Plavno {
++namespace {
++
++constexpr auto kStoredMax = 5000;
++constexpr auto kShownMax = 200;
++constexpr auto kTextMax = 4096;
++
++base::options::option<bool> OptionDeleted({
++	.id = "plavno-deleted",
++	.name = "Plavno: keep deleted messages",
++	.defaultValue = true,
++});
++
++// Аккаунт, чат, сообщение.
++using Id = std::tuple<uint64, uint64, int64>;
++std::set<Id> Marked;
++
++[[nodiscard]] Id IdFor(not_null<const HistoryItem*> item) {
++	return {
++		item->history()->session().uniqueId(),
++		item->history()->peer->id.value,
++		item->id.bare,
++	};
++}
++
++[[nodiscard]] QString LogPath(not_null<Main::Session*> session) {
++	return DataPath(u"deleted_"_q + QString::number(session->uniqueId()));
++}
++
++// Каждая строка зашифрована отдельно, поэтому новую можно просто дописать.
++[[nodiscard]] QList<QByteArray> ReadLines(const QString &path) {
++	auto file = QFile(path);
++	if (!file.open(QIODevice::ReadOnly)) {
++		return {};
++	}
++	auto result = file.readAll().split('\n');
++	result.removeAll(QByteArray());
++	return result;
++}
++
++void Append(not_null<Main::Session*> session, const QJsonObject &entry) {
++	const auto bytes = Protect(
++		QJsonDocument(entry).toJson(QJsonDocument::Compact));
++	if (bytes.isEmpty()) {
++		return;
++	}
++	auto file = QFile(LogPath(session));
++	if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
++		file.write(bytes.toBase64() + '\n');
++	}
++}
++
++void Trim(const QString &path, const QList<QByteArray> &lines) {
++	auto file = QSaveFile(path);
++	if (!file.open(QIODevice::WriteOnly)) {
++		return;
++	}
++	for (const auto &line : lines.mid(lines.size() - kStoredMax)) {
++		file.write(line + '\n');
++	}
++	file.commit();
++}
++
++[[nodiscard]] std::vector<QJsonObject> Load(
++		not_null<Main::Session*> session,
++		PeerData *peer) {
++	const auto path = LogPath(session);
++	const auto lines = ReadLines(path);
++	if (lines.size() > kStoredMax + 500) {
++		Trim(path, lines);
++	}
++	const auto filter = peer ? QString::number(peer->id.value) : QString();
++	auto result = std::vector<QJsonObject>();
++	for (auto i = lines.size(); i != 0 && result.size() < kShownMax;) {
++		const auto bytes = Unprotect(QByteArray::fromBase64(lines[--i]));
++		const auto entry = QJsonDocument::fromJson(bytes).object();
++		if (!entry.isEmpty()
++			&& (filter.isEmpty()
++				|| entry.value(u"peer"_q).toString() == filter)) {
++			result.push_back(entry);
++		}
++	}
++	return result;
++}
++
++// Исчезающие сообщения и сообщения с таймером исчезают как задумано.
++[[nodiscard]] bool SelfDestructing(not_null<HistoryItem*> item) {
++	const auto media = item->media();
++	return (item->ttlDestroyAt() > 0)
++		|| (media && media->ttlSeconds() != 0);
++}
++
++} // namespace
++
++base::options::option<bool> &DeletedOption() {
++	return OptionDeleted;
++}
++
++bool IsDeleted(not_null<const HistoryItem*> item) {
++	return !Marked.empty() && Marked.contains(IdFor(item));
++}
++
++bool KeepDeleted(not_null<HistoryItem*> item) {
++	const auto history = item->history();
++	if (IsDeleted(item)) {
++		return true;
++	} else if (!OptionDeleted.value()
++		|| !item->isRegular()
++		|| item->isService()
++		|| item->isSponsored()
++		|| history->peer->isSelf()
++		|| SelfDestructing(item)) {
++		return false;
++	}
++	Marked.emplace(IdFor(item));
++
++	auto text = item->originalText().text;
++	if (item->media()) {
++		// Для фото, голосовых и прочего здесь будет «Фото» и подпись.
++		text = item->notificationText().text;
++	}
++	Append(&history->session(), {
++		{ u"peer"_q, QString::number(history->peer->id.value) },
++		{ u"chat"_q, history->peer->name() },
++		{ u"from"_q, item->author()->name() },
++		{ u"text"_q, text.left(kTextMax) },
++		{ u"date"_q, qint64(item->date()) },
++		{ u"deleted"_q, qint64(base::unixtime::now()) },
++	});
++
++	const auto owner = &history->owner();
++	owner->notifyItemDataChange(item);
++	if (!item->out()) {
++		// Число непрочитанных на сервере уже без этого сообщения.
++		owner->histories().requestDialogEntry(history);
++	}
++	return true;
++}
++
++void DeletedBox(
++		not_null<Ui::GenericBox*> box,
++		not_null<Main::Session*> session,
++		PeerData *peer) {
++	box->setTitle(rpl::single(Text(
++		"Удалённые сообщения",
++		"Deleted messages")));
++	box->setWidth(st::boxWideWidth);
++
++	const auto entries = Load(session, peer);
++	if (entries.empty()) {
++		box->addRow(object_ptr<Ui::FlatLabel>(
++			box,
++			Text(
++				"Пока пусто. Сюда попадёт то, что собеседник удалит, пока "
++				"Plavno запущен и уже получил сообщение.",
++				"Nothing here yet. Messages deleted by others will appear "
++				"here if Plavno was running and had received them."),
++			st::boxLabel));
++	}
++	const auto format = [](qint64 date) {
++		return QLocale().toString(
++			base::unixtime::parse(TimeId(date)),
++			QLocale::ShortFormat);
++	};
++	for (const auto &entry : entries) {
++		const auto chat = entry.value(u"chat"_q).toString();
++		const auto from = entry.value(u"from"_q).toString();
++		const auto date = entry.value(u"date"_q).toInteger();
++		const auto deleted = entry.value(u"deleted"_q).toInteger();
++		auto text = tr::bold((peer || chat == from)
++			? from
++			: (chat + u", "_q + from));
++		text.append('\n').append(entry.value(u"text"_q).toString());
++		box->addRow(object_ptr<Ui::FlatLabel>(
++			box,
++			rpl::single(std::move(text)),
++			st::boxLabel))->setSelectable(true);
++		box->addRow(object_ptr<Ui::FlatLabel>(
++			box,
++			(Text("написано ", "sent ")
++				+ format(date)
++				+ Text(", удалено ", ", deleted ")
++				+ format(deleted)),
++			st::defaultFlatLabel));
++		Ui::AddSkip(box->verticalLayout());
++	}
++	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
++}
++
++void ClearDeleted(not_null<Main::Session*> session) {
++	QFile::remove(LogPath(session));
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_deleted.h b/Telegram/SourceFiles/plavno/plavno_deleted.h
+new file mode 100644
+index 0000000..e3b2ff4
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_deleted.h
+@@ -0,0 +1,33 @@
++// Plavno: сообщения, которые удалил собеседник.
++#pragma once
++
++#include "base/options.h"
++
++class HistoryItem;
++class PeerData;
++
++namespace Main {
++class Session;
++} // namespace Main
++
++namespace Ui {
++class GenericBox;
++} // namespace Ui
++
++namespace Plavno {
++
++[[nodiscard]] base::options::option<bool> &DeletedOption();
++
++// Сервер сообщил об удалении. true значит, что сообщение остаётся в чате
++// с пометкой и уничтожать его не нужно.
++[[nodiscard]] bool KeepDeleted(not_null<HistoryItem*> item);
++[[nodiscard]] bool IsDeleted(not_null<const HistoryItem*> item);
++
++// Без peer показывает удалённое из всех чатов.
++void DeletedBox(
++	not_null<Ui::GenericBox*> box,
++	not_null<Main::Session*> session,
++	PeerData *peer);
++void ClearDeleted(not_null<Main::Session*> session);
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_extras.cpp b/Telegram/SourceFiles/plavno/plavno_extras.cpp
+new file mode 100644
+index 0000000..4ffdb8b
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_extras.cpp
+@@ -0,0 +1,287 @@
++#include "plavno/plavno_extras.h"
++
++#include "core/application.h"
++#include "core/core_screenshot_protection.h"
++#include "plavno/plavno_snow.h"
++#include "plavno/plavno_storage.h"
++#include "ui/painter.h"
++#include "ui/rp_widget.h"
++#include "ui/ui_utility.h"
++#include "ui/widgets/rp_window.h"
++
++#include "styles/palette.h"
++
++#include <QtCore/QFile>
++#include <QtCore/QUrl>
++#include <QtCore/QUrlQuery>
++#include <QtGui/QFontDatabase>
++#include <QtGui/QGuiApplication>
++
++namespace Plavno {
++namespace {
++
++base::options::option<bool> OptionCover({
++	.id = "plavno-cover",
++	.name = "Plavno: blur inactive window",
++	.defaultValue = false,
++});
++base::options::option<bool> OptionCapture({
++	.id = "plavno-capture",
++	.name = "Plavno: hide from screen capture",
++	.defaultValue = false,
++});
++base::options::option<bool> OptionHidePreviews({
++	.id = "plavno-hide-previews",
++	.name = "Plavno: hide texts in chats list",
++	.defaultValue = false,
++});
++base::options::option<bool> OptionCleanLinks({
++	.id = "plavno-clean-links",
++	.name = "Plavno: remove tracking from links",
++	.defaultValue = true,
++});
++base::options::option<bool> OptionHideStories({
++	.id = "plavno-hide-stories",
++	.name = "Plavno: hide stories in chats list",
++	.defaultValue = false,
++	.restartRequired = true,
++});
++base::options::option<int> OptionOpacity({
++	.id = "plavno-opacity",
++	.name = "Plavno: window opacity",
++	.defaultValue = 100,
++});
++base::options::option<bool> OptionStars({
++	.id = "plavno-stars",
++	.name = "Plavno: own stars number, visible only to you",
++	.defaultValue = false,
++});
++base::options::option<int> OptionStarsAmount({
++	.id = "plavno-stars-amount",
++	.name = "Plavno: own stars number",
++	.defaultValue = 1000,
++});
++base::options::option<QString> OptionFontPath({
++	.id = "plavno-font-path",
++	.name = "Plavno: own font file",
++	.restartRequired = true,
++});
++
++// Размытая копия окна, пока открыта другая программа.
++class Cover final : public Ui::RpWidget {
++public:
++	explicit Cover(not_null<Ui::RpWidget*> parent);
++
++private:
++	void paintEvent(QPaintEvent *e) override;
++
++	void refresh();
++
++	const not_null<Ui::RpWidget*> _parent;
++	QPixmap _image;
++
++};
++
++Cover::Cover(not_null<Ui::RpWidget*> parent)
++: RpWidget(parent.get())
++, _parent(parent) {
++	hide();
++	setAttribute(Qt::WA_OpaquePaintEvent);
++
++	parent->sizeValue() | rpl::on_next([=](QSize size) {
++		setGeometry(QRect(QPoint(), size));
++	}, lifetime());
++	OptionCover.changes() | rpl::on_next([=] {
++		refresh();
++	}, lifetime());
++	QObject::connect(
++		qApp,
++		&QGuiApplication::applicationStateChanged,
++		this,
++		[=] { refresh(); });
++}
++
++void Cover::refresh() {
++	const auto active = (QGuiApplication::applicationState()
++		== Qt::ApplicationActive);
++	if (active || !OptionCover.value()) {
++		hide();
++		_image = QPixmap();
++		return;
++	} else if (!isHidden()) {
++		return;
++	}
++	if (_parent->isVisible() && !_parent->size().isEmpty()) {
++		// Сильное уменьшение стирает текст безвозвратно: растянутую
++		// обратно картинку прочитать уже нельзя.
++		const auto grabbed = Ui::GrabWidgetToImage(_parent);
++		_image = Ui::PixmapFromImage(grabbed.scaled(
++			std::max(grabbed.width() / 32, 1),
++			std::max(grabbed.height() / 32, 1),
++			Qt::IgnoreAspectRatio,
++			Qt::SmoothTransformation));
++		_image.setDevicePixelRatio(1.);
++	}
++	show();
++	raise();
++}
++
++void Cover::paintEvent(QPaintEvent *e) {
++	auto p = QPainter(this);
++	p.fillRect(e->rect(), st::windowBg);
++	if (!_image.isNull()) {
++		p.setRenderHint(QPainter::SmoothPixmapTransform);
++		p.drawPixmap(QRectF(rect()), _image, QRectF(_image.rect()));
++	}
++}
++
++[[nodiscard]] bool TrackingKey(const QString &key) {
++	static const auto Known = base::flat_set<QString>{
++		u"fbclid"_q,
++		u"gclid"_q,
++		u"dclid"_q,
++		u"gbraid"_q,
++		u"wbraid"_q,
++		u"yclid"_q,
++		u"ysclid"_q,
++		u"msclkid"_q,
++		u"twclid"_q,
++		u"ttclid"_q,
++		u"igshid"_q,
++		u"igsh"_q,
++		u"mc_eid"_q,
++		u"mc_cid"_q,
++		u"_openstat"_q,
++	};
++	const auto lower = key.toLower();
++	return lower.startsWith(u"utm_"_q) || Known.contains(lower);
++}
++
++} // namespace
++
++base::options::option<bool> &CoverOption() {
++	return OptionCover;
++}
++
++base::options::option<bool> &CaptureOption() {
++	return OptionCapture;
++}
++
++base::options::option<bool> &HidePreviewsOption() {
++	return OptionHidePreviews;
++}
++
++base::options::option<bool> &CleanLinksOption() {
++	return OptionCleanLinks;
++}
++
++base::options::option<bool> &HideStoriesOption() {
++	return OptionHideStories;
++}
++
++base::options::option<int> &OpacityOption() {
++	return OptionOpacity;
++}
++
++base::options::option<bool> &StarsOption() {
++	return OptionStars;
++}
++
++base::options::option<int> &StarsAmountOption() {
++	return OptionStarsAmount;
++}
++
++base::options::option<QString> &FontPathOption() {
++	return OptionFontPath;
++}
++
++QString CleanLink(const QString &url) {
++	if (!OptionCleanLinks.value() || !url.contains('?')) {
++		return url;
++	}
++	auto parsed = QUrl(url);
++	const auto scheme = parsed.scheme().toLower();
++	if (!parsed.isValid() || (scheme != u"http"_q && scheme != u"https"_q)) {
++		return url;
++	}
++	auto query = QUrlQuery(parsed);
++	const auto items = query.queryItems();
++	auto changed = false;
++	for (const auto &item : items) {
++		if (TrackingKey(item.first)) {
++			query.removeAllQueryItems(item.first);
++			changed = true;
++		}
++	}
++	if (!changed) {
++		// Без меток ссылка остаётся ровно такой, какой была.
++		return url;
++	}
++	if (query.isEmpty()) {
++		parsed.setQuery(QString());
++	} else {
++		parsed.setQuery(query);
++	}
++	return QString::fromUtf8(parsed.toEncoded());
++}
++
++rpl::producer<CreditsAmount> ShownStars(rpl::producer<CreditsAmount> real) {
++	return rpl::combine(
++		std::move(real),
++		rpl::single(rpl::empty) | rpl::then(rpl::merge(
++			OptionStars.changes(),
++			OptionStarsAmount.changes()))
++	) | rpl::map([](CreditsAmount amount, rpl::empty_value) {
++		return OptionStars.value()
++			? CreditsAmount(std::max(OptionStarsAmount.value(), 0))
++			: amount;
++	});
++}
++
++void LoadFont() {
++	const auto path = OptionFontPath.value();
++	if (!path.isEmpty() && QFontDatabase::addApplicationFont(path) < 0) {
++		LOG(("Plavno: could not load font '%1'.").arg(path));
++	}
++}
++
++QString ImportFont(const QString &path) {
++	const auto copied = ImportFile(path, u"font"_q);
++	if (copied.isEmpty()) {
++		return QString();
++	}
++	const auto id = QFontDatabase::addApplicationFont(copied);
++	const auto families = (id >= 0)
++		? QFontDatabase::applicationFontFamilies(id)
++		: QStringList();
++	if (families.isEmpty()) {
++		QFile::remove(copied);
++		return QString();
++	}
++	OptionFontPath.set(copied);
++	return families.front();
++}
++
++void SetupWindow(not_null<Ui::RpWindow*> window) {
++	const auto body = window->body();
++	Ui::CreateChild<Cover>(body.get());
++	SetupSnow(body);
++
++	rpl::single(rpl::empty) | rpl::then(
++		OptionOpacity.changes()
++	) | rpl::on_next([=] {
++		const auto value = std::clamp(OptionOpacity.value(), 40, 100) / 100.;
++		if (window->windowOpacity() != value) {
++			window->setWindowOpacity(value);
++		}
++	}, window->lifetime());
++
++	Core::App().screenshotProtection().addContentReason(
++		window,
++		rpl::single(rpl::empty) | rpl::then(
++			OptionCapture.changes()
++		) | rpl::map([] { return OptionCapture.value(); }),
++		window->lifetime());
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_extras.h b/Telegram/SourceFiles/plavno/plavno_extras.h
+new file mode 100644
+index 0000000..805ee59
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_extras.h
+@@ -0,0 +1,45 @@
++// Plavno: приватность, свой шрифт, звёзды для себя и мелочи окна.
++#pragma once
++
++#include "base/options.h"
++#include "core/credits_amount.h"
++
++namespace Ui {
++class RpWindow;
++} // namespace Ui
++
++namespace Plavno {
++
++// Прятать окно за размытием, пока оно неактивно.
++[[nodiscard]] base::options::option<bool> &CoverOption();
++
++// Окно не попадает на снимки и записи экрана.
++[[nodiscard]] base::options::option<bool> &CaptureOption();
++
++// Вместо текста сообщений в списке чатов серые полоски.
++[[nodiscard]] base::options::option<bool> &HidePreviewsOption();
++
++// Убирать из ссылок метки рекламы и слежки.
++[[nodiscard]] base::options::option<bool> &CleanLinksOption();
++[[nodiscard]] QString CleanLink(const QString &url);
++
++[[nodiscard]] base::options::option<bool> &HideStoriesOption();
++[[nodiscard]] base::options::option<int> &OpacityOption(); // %
++
++[[nodiscard]] base::options::option<bool> &StarsOption();
++[[nodiscard]] base::options::option<int> &StarsAmountOption();
++
++// Настоящий баланс или число из настроек. Только для надписей: покупки
++// по-прежнему считают по настоящему балансу.
++[[nodiscard]] rpl::producer<CreditsAmount> ShownStars(
++	rpl::producer<CreditsAmount> real);
++
++[[nodiscard]] base::options::option<QString> &FontPathOption();
++void LoadFont();
++
++// Возвращает название шрифта или пустую строку, если файл не подошёл.
++[[nodiscard]] QString ImportFont(const QString &path);
++
++void SetupWindow(not_null<Ui::RpWindow*> window);
++
++} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_key.cpp b/Telegram/SourceFiles/plavno/plavno_key.cpp
 new file mode 100644
 index 0000000..75ae823
@@ -16756,16 +17888,29 @@ index 0000000..74eea72
 +} // namespace Plavno
 diff --git a/Telegram/SourceFiles/plavno/plavno_settings.cpp b/Telegram/SourceFiles/plavno/plavno_settings.cpp
 new file mode 100644
-index 0000000..c83dd19
+index 0000000..dbeb476
 --- /dev/null
 +++ b/Telegram/SourceFiles/plavno/plavno_settings.cpp
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,971 @@
 +#include "plavno/plavno_settings.h"
 +
 +#include "base/timer.h"
 +#include "core/application.h"
++#include "core/core_settings.h"
++#include "core/file_utilities.h"
++#include "lang/lang_keys.h"
++#include "main/main_session.h"
++#include "plavno/plavno_colors.h"
++#include "plavno/plavno_deleted.h"
++#include "plavno/plavno_extras.h"
 +#include "plavno/plavno_key.h"
++#include "plavno/plavno_snow.h"
++#include "plavno/plavno_storage.h"
++#include "plavno/plavno_streak.h"
++#include "plavno/plavno_wallpaper.h"
 +#include "settings/settings_common.h"
++#include "storage/localstorage.h"
++#include "ui/boxes/confirm_box.h"
 +#include "ui/effects/animations.h"
 +#include "ui/effects/plavno.h"
 +#include "ui/layers/generic_box.h"
@@ -16773,8 +17918,10 @@ index 0000000..c83dd19
 +#include "ui/ui_utility.h"
 +#include "ui/vertical_list.h"
 +#include "ui/widgets/buttons.h"
++#include "ui/widgets/color_editor.h"
 +#include "ui/widgets/checkbox.h"
 +#include "ui/widgets/continuous_sliders.h"
++#include "ui/widgets/fields/number_input.h"
 +#include "ui/widgets/labels.h"
 +#include "ui/wrap/vertical_layout.h"
 +#include "window/window_controller.h"
@@ -16965,12 +18112,587 @@ index 0000000..c83dd19
 +	Ui::AddSkip(container);
 +}
 +
++using WindowPtr = not_null<Window::Controller*>;
++using LayoutPtr = not_null<Ui::VerticalLayout*>;
++
++[[nodiscard]] QString Percent(int value) {
++	return QString::number(value) + '%';
++}
++
++void AddToggle(
++		LayoutPtr container,
++		const QString &text,
++		base::options::option<bool> &option,
++		rpl::producer<> resets,
++		Fn<void()> changed = nullptr) {
++	const auto pointer = &option;
++	const auto button = container->add(object_ptr<Ui::SettingsButton>(
++		container,
++		rpl::single(text),
++		st::settingsButtonNoIcon));
++	button->toggleOn(rpl::single(option.value()) | rpl::then(
++		std::move(resets) | rpl::map([=] { return pointer->defaultValue(); })
++	));
++	button->toggledValue() | rpl::on_next([=](bool value) {
++		if (pointer->value() != value) {
++			pointer->set(value);
++			if (changed) {
++				changed();
++			}
++		}
++	}, button->lifetime());
++}
++
++void AddAction(LayoutPtr container, const QString &text, Fn<void()> callback) {
++	container->add(object_ptr<Ui::SettingsButton>(
++		container,
++		rpl::single(text),
++		st::settingsButtonNoIcon
++	))->setClickedCallback(std::move(callback));
++}
++
++void AddAbout(LayoutPtr container, const QString &text) {
++	Ui::AddSkip(container);
++	Ui::AddDividerText(container, rpl::single(text));
++	Ui::AddSkip(container);
++}
++
++void AddChoice(
++		LayoutPtr container,
++		base::options::option<int> &option,
++		const std::vector<QString> &variants) {
++	const auto group = std::make_shared<Ui::RadiobuttonGroup>(
++		std::clamp(option.value(), 0, int(variants.size()) - 1));
++	for (auto i = 0; i != int(variants.size()); ++i) {
++		container->add(
++			object_ptr<Ui::Radiobutton>(
++				container,
++				group,
++				i,
++				variants[i],
++				st::settingsSendType),
++			st::settingsSendTypePadding);
++	}
++	const auto pointer = &option;
++	group->setChangedCallback([=](int value) { pointer->set(value); });
++}
++
++void RepaintAll() {
++	if (const auto window = Core::App().activeWindow()) {
++		window->widget()->update();
++	}
++}
++
++void RestartBox(not_null<Ui::GenericBox*> box) {
++	Ui::ConfirmBox(box, {
++		.text = Text(
++			"Изменение подействует после перезапуска Plavno.",
++			"The change will apply after Plavno restarts."),
++		.confirmed = [] { Core::Restart(); },
++		.confirmText = Text("Перезапустить", "Restart"),
++		.cancelText = Text("Позже", "Later"),
++	});
++}
++
++// Выбор цвета. Пустая строка в настройке значит цвет из темы.
++void ColorBox(
++		not_null<Ui::GenericBox*> box,
++		const QString &title,
++		QColor current,
++		Fn<void(QString)> save) {
++	const auto editor = box->addRow(object_ptr<ColorEditor>(
++		box,
++		ColorEditor::Mode::HSL,
++		current));
++	const auto finish = [=] {
++		save(editor->color().name());
++		box->closeBox();
++	};
++	editor->submitRequests() | rpl::on_next(finish, editor->lifetime());
++	box->setFocusCallback([=] { editor->setInnerFocus(); });
++	box->setTitle(rpl::single(title));
++	box->setWidth(editor->width());
++	box->addButton(tr::lng_settings_save(), finish);
++	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
++	box->addLeftButton(rpl::single(Text("Как в теме", "From theme")), [=] {
++		save(QString());
++		box->closeBox();
++	});
++}
++
++void AddColor(
++		LayoutPtr container,
++		WindowPtr window,
++		const QString &title,
++		base::options::option<QString> &option,
++		Fn<QColor()> current,
++		Fn<void()> changed) {
++	const auto pointer = &option;
++	AddButtonWithLabel(
++		container,
++		rpl::single(title),
++		(rpl::single(rpl::empty) | rpl::then(
++			option.changes()
++		) | rpl::map([=] {
++			const auto value = pointer->value();
++			return value.isEmpty() ? Text("как в теме", "from theme") : value;
++		})),
++		st::settingsButtonNoIcon
++	)->setClickedCallback([=] {
++		window->show(Box(ColorBox, title, current(), [=](QString value) {
++			pointer->set(value);
++			if (changed) {
++				changed();
++			}
++		}));
++	});
++}
++
++void FillSnow(LayoutPtr content, WindowPtr window) {
++	const auto resets = content->lifetime().make_state<rpl::event_stream<>>();
++	AddToggle(
++		content,
++		Text("Снег в окне", "Snow in the window"),
++		::Plavno::SnowOption(),
++		resets->events());
++	Ui::AddSkip(content);
++	Ui::AddSubsectionTitle(content, rpl::single(Text("Что падает", "Shape")));
++	AddChoice(content, ::Plavno::SnowShapeOption(), {
++		Text("Снежинки", "Snowflakes"),
++		Text("Точки", "Dots"),
++		Text("Звёзды", "Stars"),
++		Text("Сердца", "Hearts"),
++	});
++	Ui::AddSkip(content);
++	AddSlider(
++		content,
++		Text("Количество", "Amount"),
++		::Plavno::SnowCountOption(),
++		10,
++		200,
++		10,
++		[](int value) { return QString::number(value); },
++		[] {},
++		resets->events());
++	AddSlider(
++		content,
++		Text("Скорость", "Speed"),
++		::Plavno::SnowSpeedOption(),
++		25,
++		400,
++		25,
++		Percent,
++		[] {},
++		resets->events());
++	AddSlider(
++		content,
++		Text("Размер", "Size"),
++		::Plavno::SnowSizeOption(),
++		50,
++		250,
++		10,
++		Percent,
++		[] {},
++		resets->events());
++	AddColor(
++		content,
++		window,
++		Text("Цвет", "Color"),
++		::Plavno::SnowColorOption(),
++		::Plavno::SnowColor,
++		nullptr);
++	AddAbout(content, Text(
++		"Снег идёт только в активном окне. Чем больше снежинок, тем выше "
++		"нагрузка на процессор.",
++		"Snow falls only in the active window. More snowflakes use more CPU."));
++}
++
++void FillColors(LayoutPtr content, WindowPtr window) {
++	const auto apply = [] {
++		if (::Plavno::ApplyColors()) {
++			style::NotifyPaletteChanged();
++		}
++	};
++	for (const auto &slot : ::Plavno::ColorSlots()) {
++		AddColor(
++			content,
++			window,
++			slot.title,
++			*slot.option,
++			slot.current,
++			apply);
++	}
++	Ui::AddSkip(content);
++	AddAction(content, Text("Вернуть цвета темы", "Restore theme colors"), [=] {
++		for (const auto &slot : ::Plavno::ColorSlots()) {
++			slot.option->set(QString());
++		}
++		apply();
++	});
++	AddAbout(content, Text(
++		"Эти цвета ложатся поверх любой темы, в том числе ночной. Если тема "
++		"рисует твои сообщения градиентом, цвет пузыря в ней не виден.",
++		"These colors are applied over any theme, including the night one. "
++		"Themes with gradient bubbles keep their own bubble color."));
++}
++
++void FillWallpaper(LayoutPtr content, WindowPtr window) {
++	const auto resets = content->lifetime().make_state<rpl::event_stream<>>();
++	const auto weak = QPointer<QWidget>(content.get());
++	AddToggle(
++		content,
++		Text("Анимированные обои", "Animated wallpaper"),
++		::Plavno::WallpaperOption(),
++		resets->events());
++	AddAction(content, Text(
++		"Выбрать видео или GIF",
++		"Choose a video or GIF"
++	), [=] {
++		FileDialog::GetOpenPath(
++			weak,
++			Text("Обои для чата", "Chat wallpaper"),
++			::Plavno::WallpaperFilter(),
++			crl::guard(content, [=](FileDialog::OpenResult &&result) {
++				if (result.paths.isEmpty()) {
++					return;
++				}
++				const auto path = ::Plavno::ImportFile(
++					result.paths.front(),
++					u"wallpaper"_q);
++				if (path.isEmpty()) {
++					window->show(Ui::MakeInformBox(Text(
++						"Не получилось скопировать файл.",
++						"Could not copy the file.")));
++					return;
++				}
++				::Plavno::WallpaperPathOption().set(path);
++				::Plavno::WallpaperOption().set(true);
++				RepaintAll();
++			}));
++	});
++	Ui::AddSkip(content);
++	AddSlider(
++		content,
++		Text("Затемнение", "Dimming"),
++		::Plavno::WallpaperDimOption(),
++		0,
++		90,
++		5,
++		Percent,
++		[] {},
++		resets->events());
++	AddAbout(content, Text(
++		"Обои видишь только ты, во всех чатах сразу. Подойдут MP4, WebM, MOV, "
++		"MKV и GIF, лучше короткие и не больше 1080p. Звук не играет.",
++		"Only you see the wallpaper, in all chats. MP4, WebM, MOV, MKV and "
++		"GIF work, short ones up to 1080p are best. There is no sound."));
++}
++
++void FillDeleted(LayoutPtr content, WindowPtr window) {
++	AddToggle(
++		content,
++		Text("Сохранять удалённые сообщения", "Keep deleted messages"),
++		::Plavno::DeletedOption(),
++		rpl::never<>());
++	if (const auto session = window->maybeSession()) {
++		const auto weak = base::make_weak(session);
++		AddAction(content, Text("Открыть список", "Open the list"), [=] {
++			if (const auto strong = weak.get()) {
++				window->show(Box(
++					::Plavno::DeletedBox,
++					strong,
++					(PeerData*)nullptr));
++			}
++		});
++		AddAction(content, Text("Очистить список", "Clear the list"), [=] {
++			window->show(Ui::MakeConfirmBox({
++				.text = Text(
++					"Стереть с этого компьютера все сохранённые удалённые "
++					"сообщения? Вернуть их будет нельзя.",
++					"Erase all saved deleted messages from this computer? "
++					"This cannot be undone."),
++				.confirmed = [=](Fn<void()> close) {
++					if (const auto strong = weak.get()) {
++						::Plavno::ClearDeleted(strong);
++					}
++					close();
++				},
++				.confirmText = Text("Стереть", "Erase"),
++			}));
++		});
++	}
++	AddAbout(content, Text(
++		"Удалённое сообщение остаётся в чате с пометкой «удалено» до "
++		"перезапуска, а его текст попадает в список. Сохраняется только то, "
++		"что Plavno успел получить. Фото и видео в списке нет, только "
++		"подпись. Исчезающие сообщения и сообщения с таймером не "
++		"сохраняются. Список зашифрован и лежит только на этом компьютере.",
++		"A deleted message stays in the chat marked as deleted until restart, "
++		"and its text goes to the list. Only messages Plavno had received "
++		"are kept. Photos and videos are not saved in the list, only their "
++		"captions. Disappearing messages are not kept. The list is encrypted "
++		"and stored only on this computer."));
++}
++
++void FillPrivacy(LayoutPtr content, WindowPtr window) {
++	AddToggle(
++		content,
++		Text(
++			"Размывать окно, когда я в другой программе",
++			"Blur the window when I switch away"),
++		::Plavno::CoverOption(),
++		rpl::never<>());
++	AddToggle(
++		content,
++		Text(
++			"Прятать окно от снимков и записи экрана",
++			"Hide the window from screen capture"),
++		::Plavno::CaptureOption(),
++		rpl::never<>());
++	AddToggle(
++		content,
++		Text(
++			"Скрывать тексты в списке чатов",
++			"Hide texts in the chat list"),
++		::Plavno::HidePreviewsOption(),
++		rpl::never<>(),
++		RepaintAll);
++	AddToggle(
++		content,
++		Text(
++			"Убирать слежку из ссылок",
++			"Remove tracking from links"),
++		::Plavno::CleanLinksOption(),
++		rpl::never<>());
++	AddAbout(content, Text(
++		"Всё это работает только на твоём компьютере. Из ссылок убираются "
++		"рекламные метки вроде utm_source и fbclid. Невидимки здесь нет: "
++		"скрывать прочтение и «в сети» запрещают правила Telegram для "
++		"сторонних приложений, за это могут отключить ключ или аккаунт.",
++		"All of this works only on your computer. Ad marks such as utm_source "
++		"and fbclid are removed from links. There is no ghost mode: Telegram "
++		"rules for third-party apps forbid hiding read and online statuses."));
++}
++
++void FillFont(LayoutPtr content, WindowPtr window) {
++	const auto weak = QPointer<QWidget>(content.get());
++	const auto family = Core::App().settings().customFontFamily();
++	AddButtonWithLabel(
++		content,
++		rpl::single(Text("Выбрать файл шрифта", "Choose a font file")),
++		rpl::single((family.isEmpty() || family == style::SystemFontTag())
++			? QString()
++			: family),
++		st::settingsButtonNoIcon
++	)->setClickedCallback([=] {
++		FileDialog::GetOpenPath(
++			weak,
++			Text("Файл шрифта", "Font file"),
++			Text("Шрифты", "Fonts") + u" (*.ttf *.otf *.ttc)"_q,
++			crl::guard(content, [=](FileDialog::OpenResult &&result) {
++				if (result.paths.isEmpty()) {
++					return;
++				}
++				const auto chosen = ::Plavno::ImportFont(
++					result.paths.front());
++				if (chosen.isEmpty()) {
++					window->show(Ui::MakeInformBox(Text(
++						"Этот файл не похож на шрифт.",
++						"This file does not look like a font.")));
++					return;
++				}
++				Core::App().settings().setCustomFontFamily(chosen);
++				Local::writeSettings();
++				window->show(Box(RestartBox));
++			}));
++	});
++	AddAction(content, Text("Вернуть обычный шрифт", "Default font"), [=] {
++		::Plavno::FontPathOption().set(QString());
++		Core::App().settings().setCustomFontFamily(QString());
++		Local::writeSettings();
++		window->show(Box(RestartBox));
++	});
++	Ui::AddSkip(content);
++	AddSlider(
++		content,
++		Text("Размер букв", "Letter size"),
++		::Plavno::FontSizeOption(),
++		85,
++		115,
++		5,
++		Percent,
++		[] {},
++		rpl::never<>());
++	AddAction(content, Text("Перезапустить и применить", "Restart to apply"), [] {
++		Core::Restart();
++	});
++	AddAbout(content, Text(
++		"Подойдут файлы TTF, OTF и TTC. Если букв какого-то языка в шрифте "
++		"нет, их нарисует обычный шрифт Windows.",
++		"TTF, OTF and TTC files work. Letters missing in the font are drawn "
++		"with a default Windows font."));
++}
++
++void FillStars(LayoutPtr content, WindowPtr window) {
++	AddToggle(
++		content,
++		Text("Показывать своё число звёзд", "Show my own number of stars"),
++		::Plavno::StarsOption(),
++		rpl::never<>());
++	Ui::AddSkip(content);
++	Ui::AddSubsectionTitle(content, rpl::single(Text(
++		"Сколько звёзд",
++		"Number of stars")));
++	const auto field = content->add(
++		object_ptr<Ui::NumberInput>(
++			content,
++			st::defaultInputField,
++			rpl::single(u"1000"_q),
++			QString::number(::Plavno::StarsAmountOption().value()),
++			999'999'999),
++		st::boxRowPadding);
++	QObject::connect(field, &Ui::MaskedInputField::changed, [=] {
++		::Plavno::StarsAmountOption().set(field->getLastText().toInt());
++	});
++	AddAbout(content, Text(
++		"Это только картинка для тебя: число меняется в настройках и на "
++		"странице звёзд. Настоящий баланс остаётся прежним, потратить такие "
++		"звёзды нельзя, другие люди их не видят.",
++		"This is only a picture for you, in settings and on the Stars page. "
++		"Your real balance does not change, these stars cannot be spent and "
++		"nobody else sees them."));
++}
++
++void FillStreak(LayoutPtr content, WindowPtr window) {
++	AddToggle(
++		content,
++		Text("Огонёк рядом с именем", "Streak next to the name"),
++		::Plavno::StreakOption(),
++		rpl::never<>(),
++		RepaintAll);
++	Ui::AddSkip(content);
++	Ui::AddSubsectionTitle(content, rpl::single(Text("Значок", "Icon")));
++	const auto icon = [](int index, const QString &name) {
++		return ::Plavno::StreakIcon(index) + ' ' + name;
++	};
++	AddChoice(content, ::Plavno::StreakIconOption(), {
++		icon(0, Text("Огонь", "Fire")),
++		icon(1, Text("Сердце", "Heart")),
++		icon(2, Text("Молния", "Lightning")),
++		icon(3, Text("Звезда", "Star")),
++	});
++	Ui::AddSkip(content);
++	AddSlider(
++		content,
++		Text("Показывать начиная с", "Show starting from"),
++		::Plavno::StreakFromOption(),
++		1,
++		30,
++		1,
++		[](int value) {
++			return QString::number(value) + Text(" дн.", " d");
++		},
++		RepaintAll,
++		rpl::never<>());
++	AddAbout(content, Text(
++		"Число показывает, сколько дней подряд писали вы оба. Если сегодня "
++		"написал ещё не каждый, огонёк бледный. Дни считаются по истории "
++		"переписки, поэтому старые серии появятся через несколько минут. "
++		"Собеседник огонёк не видит.",
++		"The number is how many days in a row both of you wrote. The icon is "
++		"pale until both write today. Days are counted from the chat history, "
++		"so old streaks appear in a few minutes. The other person does not "
++		"see it."));
++}
++
++void FillWindow(LayoutPtr content, WindowPtr window) {
++	const auto resets = content->lifetime().make_state<rpl::event_stream<>>();
++	AddSlider(
++		content,
++		Text("Прозрачность окна", "Window opacity"),
++		::Plavno::OpacityOption(),
++		40,
++		100,
++		5,
++		Percent,
++		[] {},
++		resets->events());
++	AddSlider(
++		content,
++		Text("Скругление сообщений", "Message rounding"),
++		::Plavno::BubbleOption(),
++		10,
++		130,
++		10,
++		Percent,
++		[] {},
++		resets->events());
++	AddToggle(
++		content,
++		Text("Убрать истории над чатами", "Hide stories above chats"),
++		::Plavno::HideStoriesOption(),
++		resets->events());
++	AddAction(content, Text("Перезапустить и применить", "Restart to apply"), [] {
++		Core::Restart();
++	});
++	AddAction(content, Text("Сбросить", "Reset"), [=] {
++		resets->fire({});
++	});
++	AddAbout(content, Text(
++		"Прозрачность меняется сразу, скругление и истории после "
++		"перезапуска.",
++		"Opacity changes at once, rounding and stories after a restart."));
++}
++
++void AddPages(LayoutPtr content, WindowPtr window) {
++	const auto add = [&](
++			const QString &title,
++			const style::icon *icon,
++			void (*fill)(LayoutPtr, WindowPtr)) {
++		AddButtonWithIcon(
++			content,
++			rpl::single(title),
++			st::settingsButton,
++			{ icon }
++		)->setClickedCallback([=] {
++			window->show(Box([=](not_null<Ui::GenericBox*> box) {
++				box->setTitle(rpl::single(title));
++				box->setWidth(st::boxWideWidth);
++				fill(box->verticalLayout(), window);
++				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
++			}));
++		});
++	};
++	add(Text("Снег", "Snow"), &st::menuIconCustomize, FillSnow);
++	add(Text("Цвета", "Colors"), &st::menuIconPalette, FillColors);
++	add(
++		Text("Анимированные обои", "Animated wallpaper"),
++		&st::menuIconPhoto,
++		FillWallpaper);
++	add(Text("Шрифт", "Font"), &st::menuIconFont, FillFont);
++	add(Text("Огонёк общения", "Chat streak"), &st::menuIconEarn, FillStreak);
++	add(
++		Text("Удалённые сообщения", "Deleted messages"),
++		&st::menuIconRestore,
++		FillDeleted);
++	add(Text("Приватность", "Privacy"), &st::menuIconLock, FillPrivacy);
++	add(
++		Text("Звёзды для себя", "Stars for yourself"),
++		&st::menuIconStar,
++		FillStars);
++	add(Text("Окно и чаты", "Window and chats"), &st::menuIconSettings, FillWindow);
++}
++
 +void FillContent(
 +		not_null<Ui::VerticalLayout*> content,
 +		not_null<Window::Controller*> window) {
 +	const auto resets = content->lifetime().make_state<rpl::event_stream<>>();
 +
 +	Ui::AddSkip(content);
++	AddPages(content, window);
++	AddAbout(content, Text(
++		"Ниже настраиваются анимации.",
++		"Animation settings are below."));
 +	const auto refresh = AddPreview(content);
 +	Ui::AddSkip(content);
 +
@@ -17106,7 +18828,7 @@ index 0000000..c83dd19
 +	addButton(Text("Перезапустить Plavno", "Restart Plavno"), [] {
 +		Core::Restart();
 +	});
-+	addButton(Text("Сбросить настройки", "Reset settings"), [=] {
++	addButton(Text("Сбросить анимации", "Reset animations"), [=] {
 +		resets->fire({});
 +	});
 +	Ui::AddSkip(content);
@@ -17181,19 +18903,1269 @@ index 0000000..e7513a4
 +};
 +
 +} // namespace Settings
+diff --git a/Telegram/SourceFiles/plavno/plavno_snow.cpp b/Telegram/SourceFiles/plavno/plavno_snow.cpp
+new file mode 100644
+index 0000000..d0858f2
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_snow.cpp
+@@ -0,0 +1,299 @@
++#include "plavno/plavno_snow.h"
++
++#include "base/random.h"
++#include "base/timer.h"
++#include "ui/painter.h"
++#include "ui/rp_widget.h"
++#include "ui/style/style_core.h"
++#include "ui/ui_utility.h"
++
++#include "styles/palette.h"
++
++#include <QtGui/QPainterPath>
++
++#include <cmath>
++
++namespace Plavno {
++namespace {
++
++constexpr auto kFrame = crl::time(33);
++constexpr auto kTexture = 48;
++
++base::options::option<bool> OptionSnow({
++	.id = "plavno-snow",
++	.name = "Plavno: snow",
++	.defaultValue = false,
++});
++base::options::option<int> OptionShape({
++	.id = "plavno-snow-shape",
++	.name = "Plavno: snow shape",
++	.defaultValue = int(SnowShape::Snowflake),
++});
++base::options::option<int> OptionCount({
++	.id = "plavno-snow-count",
++	.name = "Plavno: snowflakes count",
++	.defaultValue = 60,
++});
++base::options::option<int> OptionSpeed({
++	.id = "plavno-snow-speed",
++	.name = "Plavno: snow speed",
++	.defaultValue = 100,
++});
++base::options::option<int> OptionSize({
++	.id = "plavno-snow-size",
++	.name = "Plavno: snowflake size",
++	.defaultValue = 100,
++});
++base::options::option<QString> OptionColor({
++	.id = "plavno-snow-color",
++	.name = "Plavno: snow color",
++});
++
++[[nodiscard]] double Random() {
++	return base::RandomIndex(10000) / 10000.;
++}
++
++struct Flake {
++	double x = 0.; // Доли ширины окна.
++	double y = 0.; // Точки.
++	double size = 0.; // Точки при 100%.
++	double speed = 0.; // Точек в секунду при 100%.
++	double phase = 0.;
++	double sway = 0.;
++	double opacity = 1.;
++};
++
++[[nodiscard]] QPixmap PrepareTexture(SnowShape shape, QColor color) {
++	auto image = QImage(
++		QSize(kTexture, kTexture),
++		QImage::Format_ARGB32_Premultiplied);
++	image.fill(Qt::transparent);
++	{
++		auto p = QPainter(&image);
++		p.setRenderHint(QPainter::Antialiasing);
++		p.translate(kTexture / 2., kTexture / 2.);
++		const auto r = kTexture / 2. - 3.;
++		p.setPen(Qt::NoPen);
++		p.setBrush(color);
++		switch (shape) {
++		case SnowShape::Dot:
++			p.drawEllipse(QPointF(), r * 0.7, r * 0.7);
++			break;
++		case SnowShape::Star: {
++			auto path = QPainterPath();
++			for (auto i = 0; i != 10; ++i) {
++				const auto angle = M_PI * (i / 5. - 0.5);
++				const auto length = (i % 2) ? (r * 0.42) : r;
++				const auto point = QPointF(
++					std::cos(angle) * length,
++					std::sin(angle) * length);
++				if (i) {
++					path.lineTo(point);
++				} else {
++					path.moveTo(point);
++				}
++			}
++			path.closeSubpath();
++			p.drawPath(path);
++		} break;
++		case SnowShape::Heart: {
++			auto path = QPainterPath();
++			path.moveTo(0., r * 0.9);
++			path.cubicTo(-r * 1.5, -r * 0.1, -r * 0.7, -r * 1.2, 0., -r * 0.4);
++			path.cubicTo(r * 0.7, -r * 1.2, r * 1.5, -r * 0.1, 0., r * 0.9);
++			p.drawPath(path);
++		} break;
++		case SnowShape::Snowflake: {
++			p.setPen(QPen(color, 3.2, Qt::SolidLine, Qt::RoundCap));
++			for (auto i = 0; i != 6; ++i) {
++				p.drawLine(QPointF(), QPointF(0., -r));
++				p.drawLine(QPointF(0., -r * 0.55), QPointF(-r * 0.28, -r * 0.85));
++				p.drawLine(QPointF(0., -r * 0.55), QPointF(r * 0.28, -r * 0.85));
++				p.rotate(60.);
++			}
++		} break;
++		}
++	}
++	return Ui::PixmapFromImage(std::move(image));
++}
++
++class SnowOverlay final : public Ui::RpWidget {
++public:
++	explicit SnowOverlay(not_null<Ui::RpWidget*> parent);
++
++private:
++	void paintEvent(QPaintEvent *e) override;
++
++	void refresh();
++	void tick();
++	void respawn(Flake &flake, bool anywhere) const;
++	[[nodiscard]] QRectF rectFor(const Flake &flake) const;
++
++	std::vector<Flake> _flakes;
++	QPixmap _texture;
++	base::Timer _timer;
++	crl::time _last = 0;
++	int _raiseCounter = 0;
++
++};
++
++SnowOverlay::SnowOverlay(not_null<Ui::RpWidget*> parent)
++: RpWidget(parent.get())
++, _timer([=] { tick(); }) {
++	// Клики проходят насквозь к окну под снегом.
++	setAttribute(Qt::WA_TransparentForMouseEvents);
++	setFocusPolicy(Qt::NoFocus);
++
++	parent->sizeValue() | rpl::on_next([=](QSize size) {
++		setGeometry(QRect(QPoint(), size));
++	}, lifetime());
++
++	rpl::merge(
++		OptionSnow.changes(),
++		OptionShape.changes(),
++		OptionCount.changes(),
++		OptionSize.changes(),
++		OptionColor.changes(),
++		style::PaletteChanged()
++	) | rpl::on_next([=] {
++		refresh();
++	}, lifetime());
++	refresh();
++}
++
++void SnowOverlay::refresh() {
++	if (!OptionSnow.value()) {
++		_timer.cancel();
++		_flakes.clear();
++		hide();
++		return;
++	}
++	_texture = PrepareTexture(
++		SnowShape(std::clamp(OptionShape.value(), 0, 3)),
++		SnowColor());
++	const auto count = std::clamp(OptionCount.value(), 10, 200);
++	const auto was = int(_flakes.size());
++	_flakes.resize(count);
++	for (auto i = was; i < count; ++i) {
++		respawn(_flakes[i], true);
++	}
++	show();
++	raise();
++	update();
++	if (!_timer.isActive()) {
++		_last = crl::now();
++		_timer.callEach(kFrame);
++	}
++}
++
++void SnowOverlay::respawn(Flake &flake, bool anywhere) const {
++	flake.x = Random();
++	flake.size = 7. + Random() * 11.;
++	flake.speed = 22. + flake.size * 3. + Random() * 20.;
++	flake.phase = Random() * 2. * M_PI;
++	flake.sway = 6. + Random() * 16.;
++	flake.opacity = 0.35 + Random() * 0.5;
++	flake.y = anywhere ? (Random() * std::max(height(), 1)) : -40.;
++}
++
++QRectF SnowOverlay::rectFor(const Flake &flake) const {
++	const auto percent = std::clamp(OptionSize.value(), 50, 250) / 100.;
++	const auto size = flake.size * percent;
++	return QRectF(
++		flake.x * width() + std::sin(flake.phase) * flake.sway,
++		flake.y,
++		size,
++		size);
++}
++
++void SnowOverlay::tick() {
++	const auto now = crl::now();
++	const auto passed = std::min(now - _last, crl::time(100)) / 1000.;
++	_last = now;
++
++	// За неактивным или свёрнутым окном снег не тратит процессор.
++	if (!isVisible()
++		|| !window()->isActiveWindow()
++		|| window()->isMinimized()) {
++		return;
++	}
++	if (++_raiseCounter >= 30) {
++		_raiseCounter = 0;
++		raise();
++	}
++	const auto speed = std::clamp(OptionSpeed.value(), 25, 400) / 100.;
++	auto region = QRegion();
++	for (auto &flake : _flakes) {
++		// Обновляются только места, где снежинка была и куда попала.
++		const auto was = rectFor(flake);
++		flake.y += flake.speed * speed * passed;
++		flake.phase += passed * speed;
++		if (flake.y > height()) {
++			respawn(flake, false);
++			region += was.toAlignedRect();
++		} else {
++			region += was.united(rectFor(flake)).toAlignedRect();
++		}
++	}
++	update(region);
++}
++
++void SnowOverlay::paintEvent(QPaintEvent *e) {
++	if (_texture.isNull()) {
++		return;
++	}
++	auto p = QPainter(this);
++	p.setRenderHint(QPainter::SmoothPixmapTransform);
++	const auto clip = e->region().boundingRect();
++	const auto source = QRectF(_texture.rect());
++	for (const auto &flake : _flakes) {
++		const auto rect = rectFor(flake);
++		if (rect.intersects(QRectF(clip))) {
++			p.setOpacity(flake.opacity);
++			p.drawPixmap(rect, _texture, source);
++		}
++	}
++}
++
++} // namespace
++
++base::options::option<bool> &SnowOption() {
++	return OptionSnow;
++}
++
++base::options::option<int> &SnowShapeOption() {
++	return OptionShape;
++}
++
++base::options::option<int> &SnowCountOption() {
++	return OptionCount;
++}
++
++base::options::option<int> &SnowSpeedOption() {
++	return OptionSpeed;
++}
++
++base::options::option<int> &SnowSizeOption() {
++	return OptionSize;
++}
++
++base::options::option<QString> &SnowColorOption() {
++	return OptionColor;
++}
++
++QColor SnowColor() {
++	const auto chosen = QColor(OptionColor.value());
++	if (chosen.isValid()) {
++		return chosen;
++	}
++	// Белый снег на белой теме не видно, там он голубой.
++	return (st::windowBg->c.lightness() < 128)
++		? QColor(255, 255, 255)
++		: QColor(120, 175, 225);
++}
++
++void SetupSnow(not_null<Ui::RpWidget*> parent) {
++	Ui::CreateChild<SnowOverlay>(parent.get());
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_snow.h b/Telegram/SourceFiles/plavno/plavno_snow.h
+new file mode 100644
+index 0000000..96a3e8b
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_snow.h
+@@ -0,0 +1,30 @@
++// Plavno: снег и другие падающие частицы поверх окна.
++#pragma once
++
++#include "base/options.h"
++
++namespace Ui {
++class RpWidget;
++} // namespace Ui
++
++namespace Plavno {
++
++enum class SnowShape {
++	Snowflake,
++	Dot,
++	Star,
++	Heart,
++};
++
++[[nodiscard]] base::options::option<bool> &SnowOption();
++[[nodiscard]] base::options::option<int> &SnowShapeOption();
++[[nodiscard]] base::options::option<int> &SnowCountOption();
++[[nodiscard]] base::options::option<int> &SnowSpeedOption(); // %
++[[nodiscard]] base::options::option<int> &SnowSizeOption(); // %
++[[nodiscard]] base::options::option<QString> &SnowColorOption();
++
++[[nodiscard]] QColor SnowColor();
++
++void SetupSnow(not_null<Ui::RpWidget*> parent);
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_storage.cpp b/Telegram/SourceFiles/plavno/plavno_storage.cpp
+new file mode 100644
+index 0000000..14758dd
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_storage.cpp
+@@ -0,0 +1,112 @@
++#include "plavno/plavno_storage.h"
++
++#include "settings.h"
++
++#include <QtCore/QDir>
++#include <QtCore/QFile>
++#include <QtCore/QFileInfo>
++#include <QtCore/QSaveFile>
++
++#ifdef Q_OS_WIN
++#include "base/platform/win/base_windows_h.h"
++
++#include <wincrypt.h>
++#include <dpapi.h>
++
++#pragma comment(lib, "Crypt32.lib")
++#endif // Q_OS_WIN
++
++namespace Plavno {
++namespace {
++
++#ifdef Q_OS_WIN
++[[nodiscard]] QByteArray Convert(const QByteArray &data, bool protect) {
++	if (data.isEmpty()) {
++		return {};
++	}
++	auto in = DATA_BLOB();
++	in.cbData = DWORD(data.size());
++	in.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(data.constData()));
++	auto out = DATA_BLOB();
++	const auto flags = DWORD(CRYPTPROTECT_UI_FORBIDDEN);
++	const auto ok = protect
++		? CryptProtectData(
++			&in,
++			nullptr,
++			nullptr,
++			nullptr,
++			nullptr,
++			flags,
++			&out)
++		: CryptUnprotectData(
++			&in,
++			nullptr,
++			nullptr,
++			nullptr,
++			nullptr,
++			flags,
++			&out);
++	if (!ok) {
++		return {};
++	}
++	auto result = QByteArray(
++		reinterpret_cast<const char*>(out.pbData),
++		int(out.cbData));
++	LocalFree(out.pbData);
++	return result;
++}
++#endif // Q_OS_WIN
++
++} // namespace
++
++QString DataPath(const QString &name) {
++	const auto folder = cWorkingDir() + u"tdata/plavno/"_q;
++	QDir().mkpath(folder);
++	return folder + name;
++}
++
++QString ImportFile(const QString &from, const QString &name) {
++	const auto suffix = QFileInfo(from).suffix().toLower();
++	// Имя каждый раз новое: прежний файл может быть ещё открыт.
++	const auto to = DataPath(name
++		+ '_'
++		+ QString::number(QDateTime::currentMSecsSinceEpoch())
++		+ (suffix.isEmpty() ? QString() : ('.' + suffix)));
++	return QFile::copy(from, to) ? to : QString();
++}
++
++QByteArray Protect(const QByteArray &data) {
++#ifdef Q_OS_WIN
++	return Convert(data, true);
++#else // Q_OS_WIN
++	return {};
++#endif // Q_OS_WIN
++}
++
++QByteArray Unprotect(const QByteArray &data) {
++#ifdef Q_OS_WIN
++	return Convert(data, false);
++#else // Q_OS_WIN
++	return {};
++#endif // Q_OS_WIN
++}
++
++QByteArray ReadProtected(const QString &path) {
++	auto file = QFile(path);
++	return file.open(QIODevice::ReadOnly)
++		? Unprotect(file.readAll())
++		: QByteArray();
++}
++
++bool WriteProtected(const QString &path, const QByteArray &data) {
++	const auto bytes = Protect(data);
++	if (bytes.isEmpty()) {
++		return false;
++	}
++	auto file = QSaveFile(path);
++	return file.open(QIODevice::WriteOnly)
++		&& (file.write(bytes) == bytes.size())
++		&& file.commit();
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_storage.h b/Telegram/SourceFiles/plavno/plavno_storage.h
+new file mode 100644
+index 0000000..589eff1
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_storage.h
+@@ -0,0 +1,21 @@
++// Plavno: свои файлы мода и мелкие общие вещи.
++#pragma once
++
++namespace Plavno {
++
++// Папка tdata/plavno, создаётся при первом обращении.
++[[nodiscard]] QString DataPath(const QString &name);
++
++// Копирует выбранный файл в папку мода, чтобы он не пропал вместе с
++// оригиналом. Возвращает новый путь или пустую строку.
++[[nodiscard]] QString ImportFile(const QString &from, const QString &name);
++
++// Шифрование средствами Windows: прочитать может только этот пользователь
++// на этом компьютере. При неудаче возвращается пустой массив.
++[[nodiscard]] QByteArray Protect(const QByteArray &data);
++[[nodiscard]] QByteArray Unprotect(const QByteArray &data);
++
++[[nodiscard]] QByteArray ReadProtected(const QString &path);
++bool WriteProtected(const QString &path, const QByteArray &data);
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_streak.cpp b/Telegram/SourceFiles/plavno/plavno_streak.cpp
+new file mode 100644
+index 0000000..062bc77
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_streak.cpp
+@@ -0,0 +1,447 @@
++#include "plavno/plavno_streak.h"
++
++#include "apiwrap.h"
++#include "base/call_delayed.h"
++#include "base/unixtime.h"
++#include "base/weak_ptr.h"
++#include "core/application.h"
++#include "data/data_peer.h"
++#include "data/data_session.h"
++#include "data/data_user.h"
++#include "history/history.h"
++#include "history/history_item.h"
++#include "main/main_session.h"
++#include "plavno/plavno_storage.h"
++#include "ui/emoji_config.h"
++#include "ui/painter.h"
++#include "window/window_controller.h"
++
++#include "styles/style_dialogs.h"
++#include "styles/style_widgets.h"
++
++#include <QtCore/QJsonArray>
++#include <QtCore/QJsonDocument>
++#include <QtCore/QJsonObject>
++
++#include <map>
++#include <set>
++
++namespace Plavno {
++namespace {
++
++constexpr auto kSaveDelay = crl::time(5000);
++constexpr auto kScanDelay = crl::time(1200);
++constexpr auto kPerRequest = 100;
++constexpr auto kRequestsPerPeer = 40;
++constexpr auto kPeersPerLaunch = 40;
++
++constexpr auto kIn = 1;
++constexpr auto kOut = 2;
++constexpr auto kBoth = kIn | kOut;
++
++base::options::option<bool> OptionStreak({
++	.id = "plavno-streak",
++	.name = "Plavno: chat streak",
++	.defaultValue = true,
++});
++base::options::option<int> OptionFrom({
++	.id = "plavno-streak-from",
++	.name = "Plavno: show streak from this many days",
++	.defaultValue = 3,
++});
++base::options::option<int> OptionIcon({
++	.id = "plavno-streak-icon",
++	.name = "Plavno: streak icon",
++	.defaultValue = 0,
++});
++
++struct Days {
++	// Номер дня и кто в этот день писал.
++	std::map<int, int> masks;
++
++	// Дни этого отрезка просмотрены целиком, и перечитывать их не нужно.
++	int from = 0;
++	int till = 0;
++};
++
++struct Scan {
++	not_null<PeerData*> peer;
++	int low = 0; // Дни после этого в текущем проходе уже просмотрены.
++	MsgId offsetId = 0;
++	TimeId offsetDate = 0;
++	int requests = 0;
++};
++
++struct Account {
++	base::weak_ptr<Main::Session> session;
++	std::map<uint64, Days> peers;
++	std::set<uint64> asked;
++	std::vector<Scan> queue;
++	bool loaded = false;
++	bool scanning = false;
++	bool saving = false;
++};
++
++std::map<uint64, Account> Accounts;
++
++[[nodiscard]] int DayOf(TimeId date) {
++	return int(base::unixtime::parse(date).date().toJulianDay());
++}
++
++[[nodiscard]] int Today() {
++	return int(QDate::currentDate().toJulianDay());
++}
++
++[[nodiscard]] QString StorePath(uint64 id) {
++	return DataPath(u"streaks_"_q + QString::number(id));
++}
++
++void Load(uint64 id, Account &account) {
++	account.loaded = true;
++	const auto object = QJsonDocument::fromJson(
++		ReadProtected(StorePath(id))).object();
++	for (auto i = object.begin(); i != object.end(); ++i) {
++		const auto value = i.value().toObject();
++		auto &days = account.peers[i.key().toULongLong()];
++		days.from = value.value(u"from"_q).toInt();
++		days.till = value.value(u"till"_q).toInt();
++		for (const auto &packed : value.value(u"days"_q).toArray()) {
++			const auto number = packed.toInt();
++			days.masks[number / 4] |= (number % 4);
++		}
++	}
++}
++
++void Save(uint64 id) {
++	const auto i = Accounts.find(id);
++	if (i == end(Accounts)) {
++		return;
++	}
++	i->second.saving = false;
++	auto object = QJsonObject();
++	for (const auto &[peer, days] : i->second.peers) {
++		auto list = QJsonArray();
++		for (const auto &[day, mask] : days.masks) {
++			list.push_back(day * 4 + mask);
++		}
++		object.insert(QString::number(peer), QJsonObject{
++			{ u"from"_q, days.from },
++			{ u"till"_q, days.till },
++			{ u"days"_q, list },
++		});
++	}
++	WriteProtected(
++		StorePath(id),
++		QJsonDocument(object).toJson(QJsonDocument::Compact));
++}
++
++void SaveDelayed(uint64 id, Account &account) {
++	if (!account.saving) {
++		account.saving = true;
++		base::call_delayed(kSaveDelay, [=] { Save(id); });
++	}
++}
++
++[[nodiscard]] Account &AccountFor(not_null<Main::Session*> session) {
++	const auto id = session->uniqueId();
++	auto &result = Accounts[id];
++	if (!result.loaded) {
++		Load(id, result);
++	}
++	if (result.session.get() != session.get()) {
++		// Вышли и вошли снова: прежние запросы уже отменены.
++		result.session = base::make_weak(session);
++		result.queue.clear();
++		result.asked.clear();
++		result.scanning = false;
++	}
++	return result;
++}
++
++[[nodiscard]] bool Suitable(PeerData *peer) {
++	const auto user = peer ? peer->asUser() : nullptr;
++	return user
++		&& !user->isBot()
++		&& !user->isSelf()
++		&& !user->isServiceUser()
++		&& !user->isRepliesChat()
++		&& !user->isVerifyCodes();
++}
++
++[[nodiscard]] int MaskAt(const Days &days, int day) {
++	const auto i = days.masks.find(day);
++	return (i != end(days.masks)) ? i->second : 0;
++}
++
++// Последний прошедший день, когда писали не оба. Сегодня не считается:
++// день ещё не кончился.
++[[nodiscard]] int GapBefore(const Days &days, int today) {
++	auto day = today - 1;
++	while (MaskAt(days, day) == kBoth) {
++		--day;
++	}
++	return day;
++}
++
++struct Streak {
++	int count = 0;
++	bool today = false;
++};
++
++[[nodiscard]] Streak Count(const Days &days) {
++	const auto today = Today();
++	const auto done = (MaskAt(days, today) == kBoth);
++	return {
++		.count = (today - 1 - GapBefore(days, today)) + (done ? 1 : 0),
++		.today = done,
++	};
++}
++
++void Repaint() {
++	if (const auto window = Core::App().activeWindow()) {
++		window->widget()->update();
++	}
++}
++
++void ScanNext(not_null<Main::Session*> session);
++
++void ScanLater(not_null<Main::Session*> session) {
++	base::call_delayed(kScanDelay, session, [=] {
++		ScanNext(session);
++	});
++}
++
++// Возвращает true, если для этого человека всё уже ясно.
++[[nodiscard]] bool Advance(
++		Scan &scan,
++		Days &days,
++		const QVector<MTPMessage> &list) {
++	const auto today = Today();
++	auto lowestDate = TimeId();
++	auto lowestId = MsgId();
++	for (const auto &message : list) {
++		const auto date = DateFromMessage(message);
++		const auto id = IdFromMessage(message);
++		if (id && (!lowestId || id < lowestId)) {
++			lowestId = id;
++		}
++		if (!date) {
++			continue;
++		} else if (!lowestDate || date < lowestDate) {
++			lowestDate = date;
++		}
++		if (message.type() == mtpc_message) {
++			const auto out = message.c_message().is_out();
++			days.masks[DayOf(date)] |= (out ? kOut : kIn);
++		}
++	}
++	if (list.isEmpty() || !lowestId || !lowestDate) {
++		// Дошли до начала переписки.
++		scan.low = 0;
++	} else {
++		scan.low = DayOf(lowestDate);
++		scan.offsetId = lowestId;
++		scan.offsetDate = 0;
++	}
++	const auto joined = days.till && (scan.low <= days.till);
++	if (joined) {
++		// Дальше уже читали в прошлый раз, перепрыгиваем этот отрезок.
++		if (days.from <= scan.low) {
++			scan.low = days.from - 1;
++			scan.offsetId = 0;
++			scan.offsetDate = TimeId(QDate::fromJulianDay(
++				days.from).startOfDay().toSecsSinceEpoch());
++		}
++	}
++	days.from = scan.low + 1;
++	days.till = std::max(today - 1, days.from);
++	return !scan.low || (GapBefore(days, today) > scan.low);
++}
++
++void ScanNext(not_null<Main::Session*> session) {
++	auto &account = AccountFor(session);
++	if (account.queue.empty()) {
++		account.scanning = false;
++		return;
++	}
++	account.scanning = true;
++	const auto scan = account.queue.front();
++	const auto finish = [=] {
++		auto &account = AccountFor(session);
++		if (!account.queue.empty()) {
++			account.queue.erase(begin(account.queue));
++		}
++		SaveDelayed(session->uniqueId(), account);
++		Repaint();
++		ScanLater(session);
++	};
++	session->api().request(MTPmessages_GetHistory(
++		scan.peer->input(),
++		MTP_int(scan.offsetId),
++		MTP_int(scan.offsetDate),
++		MTP_int(0), // add_offset
++		MTP_int(kPerRequest),
++		MTP_int(0), // max_id
++		MTP_int(0), // min_id
++		MTP_long(0) // hash
++	)).done([=](const MTPmessages_Messages &result) {
++		auto &account = AccountFor(session);
++		if (account.queue.empty()) {
++			account.scanning = false;
++			return;
++		}
++		const auto list = result.match([](
++				const MTPDmessages_messagesNotModified &) {
++			return QVector<MTPMessage>();
++		}, [](const auto &data) {
++			return data.vmessages().v;
++		});
++		auto &current = account.queue.front();
++		auto &days = account.peers[current.peer->id.value];
++		if (Advance(current, days, list)
++			|| ++current.requests >= kRequestsPerPeer) {
++			finish();
++		} else {
++			ScanLater(session);
++		}
++	}).fail([=](const MTP::Error &error) {
++		LOG(("Plavno: streak history failed: %1").arg(error.type()));
++		finish();
++	}).send();
++}
++
++void Ask(not_null<PeerData*> peer, Account &account) {
++	const auto id = peer->id.value;
++	if (account.asked.size() >= kPeersPerLaunch
++		|| account.asked.contains(id)) {
++		return;
++	}
++	const auto history = peer->owner().historyLoaded(peer);
++	const auto last = history ? history->chatListMessage() : nullptr;
++	if (!last || DayOf(last->date()) < Today() - 1) {
++		// Вчера и сегодня тишина, серии точно нет: сервер не трогаем.
++		return;
++	}
++	account.asked.emplace(id);
++	account.queue.push_back({ .peer = peer });
++	if (!account.scanning) {
++		account.scanning = true;
++		ScanLater(&peer->session());
++	}
++}
++
++[[nodiscard]] Streak StreakFor(PeerData *peer) {
++	if (!OptionStreak.value() || !Suitable(peer)) {
++		return {};
++	}
++	auto &account = AccountFor(&peer->session());
++	Ask(peer, account);
++	const auto i = account.peers.find(peer->id.value);
++	const auto result = (i != end(account.peers))
++		? Count(i->second)
++		: Streak();
++	return (result.count >= std::max(OptionFrom.value(), 1))
++		? result
++		: Streak();
++}
++
++[[nodiscard]] const style::font &Font() {
++	return st::dialogsTextFont;
++}
++
++[[nodiscard]] int IconSize() {
++	return Font()->height;
++}
++
++} // namespace
++
++base::options::option<bool> &StreakOption() {
++	return OptionStreak;
++}
++
++base::options::option<int> &StreakFromOption() {
++	return OptionFrom;
++}
++
++base::options::option<int> &StreakIconOption() {
++	return OptionIcon;
++}
++
++QString StreakIcon(int index) {
++	switch (index) {
++	case 0: return QString::fromUtf8("\xf0\x9f\x94\xa5"); // Огонь.
++	case 1: return QString::fromUtf8("\xe2\x9d\xa4\xef\xb8\x8f"); // Сердце.
++	case 2: return QString::fromUtf8("\xe2\x9a\xa1\xef\xb8\x8f"); // Молния.
++	case 3: return QString::fromUtf8("\xe2\xad\x90\xef\xb8\x8f"); // Звезда.
++	}
++	return QString();
++}
++
++void StreakNote(not_null<HistoryItem*> item) {
++	if (!OptionStreak.value()
++		|| item->isService()
++		|| !(item->isRegular() || item->isSending())
++		|| !Suitable(item->history()->peer)) {
++		return;
++	}
++	const auto session = &item->history()->session();
++	auto &account = AccountFor(session);
++	auto &days = account.peers[item->history()->peer->id.value];
++	auto &mask = days.masks[DayOf(item->date())];
++	const auto now = mask | (item->out() ? kOut : kIn);
++	if (mask != now) {
++		mask = now;
++		SaveDelayed(session->uniqueId(), account);
++	}
++}
++
++int StreakWidth(PeerData *peer) {
++	const auto streak = StreakFor(peer);
++	return streak.count
++		? (st::dialogsChatTypeSkip * 2
++			+ IconSize()
++			+ Font()->width(QString::number(streak.count)))
++		: 0;
++}
++
++void PaintStreak(
++		QPainter &p,
++		not_null<PeerData*> peer,
++		int left,
++		int top,
++		int height,
++		bool active) {
++	const auto streak = StreakFor(peer);
++	if (!streak.count) {
++		return;
++	}
++	const auto text = QString::number(streak.count);
++	const auto size = IconSize();
++	const auto was = p.opacity();
++	if (!streak.today) {
++		// Сегодня написали ещё не оба: огонёк вот-вот погаснет.
++		p.setOpacity(was * 0.5);
++	}
++	left += st::dialogsChatTypeSkip;
++	const auto icon = StreakIcon(std::clamp(OptionIcon.value(), 0, 3));
++	if (const auto emoji = Ui::Emoji::Find(icon)) {
++		const auto &pixmap = Ui::Emoji::SinglePixmap(
++			emoji,
++			Ui::Emoji::GetSizeNormal());
++		p.save();
++		p.setRenderHint(QPainter::SmoothPixmapTransform);
++		p.drawPixmap(
++			QRect(left, top + (height - size) / 2, size, size),
++			pixmap);
++		p.restore();
++	}
++	p.setFont(Font());
++	p.setPen(active ? st::dialogsNameFgActive->c : QColor(240, 130, 30));
++	p.drawText(
++		left + size + st::dialogsChatTypeSkip,
++		top + (height - Font()->height) / 2 + Font()->ascent,
++		text);
++	p.setOpacity(was);
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_streak.h b/Telegram/SourceFiles/plavno/plavno_streak.h
+new file mode 100644
+index 0000000..781dbb6
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_streak.h
+@@ -0,0 +1,29 @@
++// Plavno: огонёк, сколько дней подряд общаешься с человеком.
++#pragma once
++
++#include "base/options.h"
++
++class HistoryItem;
++class PeerData;
++
++namespace Plavno {
++
++[[nodiscard]] base::options::option<bool> &StreakOption();
++[[nodiscard]] base::options::option<int> &StreakFromOption();
++[[nodiscard]] base::options::option<int> &StreakIconOption();
++[[nodiscard]] QString StreakIcon(int index); // Пустая строка за пределами.
++
++// Каждое загруженное сообщение отмечает свой день.
++void StreakNote(not_null<HistoryItem*> item);
++
++// Ширина огонька вместе с отступом слева, 0 если показывать нечего.
++[[nodiscard]] int StreakWidth(PeerData *peer);
++void PaintStreak(
++	QPainter &p,
++	not_null<PeerData*> peer,
++	int left,
++	int top,
++	int height,
++	bool active);
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_wallpaper.cpp b/Telegram/SourceFiles/plavno/plavno_wallpaper.cpp
+new file mode 100644
+index 0000000..0b6a5f7
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_wallpaper.cpp
+@@ -0,0 +1,209 @@
++#include "plavno/plavno_wallpaper.h"
++
++#include "core/application.h"
++#include "media/clip/media_clip_reader.h"
++#include "plavno/plavno_key.h"
++#include "ui/painter.h"
++#include "window/window_controller.h"
++
++#include <QtCore/QFile>
++
++namespace Plavno {
++namespace {
++
++constexpr auto kMaxSide = 2560;
++constexpr auto kSizeTimeout = crl::time(1000);
++
++base::options::option<bool> OptionWallpaper({
++	.id = "plavno-wallpaper",
++	.name = "Plavno: animated wallpaper",
++	.defaultValue = false,
++});
++base::options::option<QString> OptionPath({
++	.id = "plavno-wallpaper-path",
++	.name = "Plavno: animated wallpaper file",
++});
++base::options::option<int> OptionDim({
++	.id = "plavno-wallpaper-dim",
++	.name = "Plavno: animated wallpaper dimming",
++	.defaultValue = 20,
++});
++
++class Wallpaper final {
++public:
++	Wallpaper();
++
++	bool paint(
++		QPainter &p,
++		not_null<QWidget*> widget,
++		QSize fill,
++		QRect clip,
++		bool paused);
++
++private:
++	void reload();
++	void repaint();
++	void callback(Media::Clip::Notification notification);
++	[[nodiscard]] QSize cover(QSize fill) const;
++
++	Media::Clip::ReaderPointer _reader;
++	std::vector<QPointer<QWidget>> _widgets;
++	QSize _frame;
++	QSize _fill;
++	crl::time _frameUsed = 0;
++	rpl::lifetime _lifetime;
++
++};
++
++Wallpaper::Wallpaper() {
++	rpl::merge(
++		OptionWallpaper.changes(),
++		OptionPath.changes()
++	) | rpl::on_next([=] {
++		reload();
++	}, _lifetime);
++	OptionDim.changes() | rpl::on_next([=] {
++		repaint();
++	}, _lifetime);
++	reload();
++}
++
++void Wallpaper::reload() {
++	_reader.reset();
++	_frame = QSize();
++	const auto path = OptionPath.value();
++	if (OptionWallpaper.value() && QFile::exists(path)) {
++		_reader = Media::Clip::MakeReader(path, [=](
++				Media::Clip::Notification notification) {
++			callback(notification);
++		});
++	}
++	if (const auto window = Core::App().activeWindow()) {
++		window->widget()->update();
++	}
++	repaint();
++}
++
++// Каждый кадр просит перерисовать только те чаты, что его показывали.
++void Wallpaper::repaint() {
++	for (const auto &widget : base::take(_widgets)) {
++		if (widget) {
++			widget->update();
++		}
++	}
++}
++
++QSize Wallpaper::cover(QSize fill) const {
++	const auto width = _reader->width();
++	const auto height = _reader->height();
++	if (width <= 0 || height <= 0) {
++		return fill;
++	}
++	const auto result = QSize(width, height).scaled(
++		fill,
++		Qt::KeepAspectRatioByExpanding);
++	return (std::max(result.width(), result.height()) > kMaxSide)
++		? result.scaled(kMaxSide, kMaxSide, Qt::KeepAspectRatio)
++		: result;
++}
++
++void Wallpaper::callback(Media::Clip::Notification notification) {
++	if (!_reader) {
++		return;
++	} else if (_reader->state() == Media::Clip::State::Error) {
++		LOG(("Plavno: could not play wallpaper."));
++		_reader.setBad();
++	} else if (_reader->ready() && !_reader->started()) {
++		_frame = cover(_fill.isEmpty() ? QSize(800, 600) : _fill);
++		_reader->start({ .frame = _frame });
++	}
++	repaint();
++}
++
++bool Wallpaper::paint(
++		QPainter &p,
++		not_null<QWidget*> widget,
++		QSize fill,
++		QRect clip,
++		bool paused) {
++	if (!_reader || fill.isEmpty()) {
++		return false;
++	}
++	const auto raw = QPointer<QWidget>(widget.get());
++	if (!ranges::contains(_widgets, raw)) {
++		_widgets.push_back(raw);
++	}
++	_fill = fill;
++	if (!_reader->ready() || !_reader->started()) {
++		return false;
++	}
++
++	// Кадр готовится сразу в нужном размере. Если чатов на экране
++	// несколько, размер выбирает самый большой, остальные масштабируют.
++	const auto now = crl::now();
++	const auto wanted = cover(fill);
++	if (wanted.width() >= _frame.width()
++		|| now - _frameUsed > kSizeTimeout) {
++		_frame = wanted;
++	}
++	if (_frame == wanted) {
++		_frameUsed = now;
++	}
++	const auto image = _reader->current(
++		{ .frame = _frame },
++		paused ? crl::time(0) : now);
++	if (image.isNull()) {
++		return false;
++	}
++	const auto size = QSizeF(_frame).scaled(
++		QSizeF(fill),
++		Qt::KeepAspectRatioByExpanding);
++	const auto target = QRectF(
++		(fill.width() - size.width()) / 2.,
++		(fill.height() - size.height()) / 2.,
++		size.width(),
++		size.height());
++	p.save();
++	p.setClipRect(clip.intersected(QRect(QPoint(), fill)));
++	p.setRenderHint(QPainter::SmoothPixmapTransform, _frame != wanted);
++	p.fillRect(clip, Qt::black);
++	p.drawImage(target, image, QRectF(image.rect()));
++	if (const auto dim = std::clamp(OptionDim.value(), 0, 90)) {
++		p.fillRect(clip, QColor(0, 0, 0, dim * 255 / 100));
++	}
++	p.restore();
++	return true;
++}
++
++} // namespace
++
++base::options::option<bool> &WallpaperOption() {
++	return OptionWallpaper;
++}
++
++base::options::option<QString> &WallpaperPathOption() {
++	return OptionPath;
++}
++
++base::options::option<int> &WallpaperDimOption() {
++	return OptionDim;
++}
++
++QString WallpaperFilter() {
++	return Text("Видео и GIF", "Videos and GIFs")
++		+ u" (*.mp4 *.webm *.mov *.mkv *.gif)"_q;
++}
++
++bool PaintWallpaper(
++		QPainter &p,
++		not_null<QWidget*> widget,
++		QSize fill,
++		QRect clip,
++		bool paused) {
++	// Не удаляется до конца работы: потоки, которые готовят кадры, к
++	// моменту разрушения статических объектов уже остановлены.
++	static const auto Instance = new Wallpaper();
++	return Instance->paint(p, widget, fill, clip, paused);
++}
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/plavno/plavno_wallpaper.h b/Telegram/SourceFiles/plavno/plavno_wallpaper.h
+new file mode 100644
+index 0000000..91e8eb8
+--- /dev/null
++++ b/Telegram/SourceFiles/plavno/plavno_wallpaper.h
+@@ -0,0 +1,22 @@
++// Plavno: анимированные обои чата из своего файла.
++#pragma once
++
++#include "base/options.h"
++
++namespace Plavno {
++
++[[nodiscard]] base::options::option<bool> &WallpaperOption();
++[[nodiscard]] base::options::option<QString> &WallpaperPathOption();
++[[nodiscard]] base::options::option<int> &WallpaperDimOption(); // %
++
++[[nodiscard]] QString WallpaperFilter();
++
++// Рисует текущий кадр. false значит, что рисовать надо обычный фон.
++bool PaintWallpaper(
++	QPainter &p,
++	not_null<QWidget*> widget,
++	QSize fill,
++	QRect clip,
++	bool paused);
++
++} // namespace Plavno
+diff --git a/Telegram/SourceFiles/settings/sections/settings_credits.cpp b/Telegram/SourceFiles/settings/sections/settings_credits.cpp
+index 3ff2e00..51cc786 100644
+--- a/Telegram/SourceFiles/settings/sections/settings_credits.cpp
++++ b/Telegram/SourceFiles/settings/sections/settings_credits.cpp
+@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "settings/sections/settings_main.h"
+ #include "settings/sections/settings_premium_common.h"
+ #include "settings/settings_builder.h"
++#include "plavno/plavno_extras.h"
+ #include "settings/settings_common.h"
+ #include "settings/settings_common_session.h"
+ #include "settings/settings_credits_graphics.h"
+@@ -641,7 +642,8 @@ void Credits::setupContent() {
+ 				lt_amount,
+ 				(isCurrency
+ 					? controller()->session().credits().tonBalanceValue()
+-					: controller()->session().credits().balanceValue()
++					: ::Plavno::ShownStars(
++						controller()->session().credits().balanceValue())
+ 				) | rpl::map(
+ 					Lang::FormatCreditsAmountDecimal
+ 				) | rpl::map(tr::bold),
+@@ -790,7 +792,8 @@ base::weak_qptr<Ui::RpWidget> Credits::createPinnedToTop(
+ 			&controller()->session(),
+ 			isCurrency
+ 				? controller()->session().credits().tonBalanceValue()
+-				: controller()->session().credits().balanceValue(),
++				: ::Plavno::ShownStars(
++					controller()->session().credits().balanceValue()),
+ 			true,
+ 			content->heightValue() | rpl::map([=](int height) {
+ 				const auto ratio = float64(height - content->minimumHeight())
 diff --git a/Telegram/SourceFiles/settings/sections/settings_main.cpp b/Telegram/SourceFiles/settings/sections/settings_main.cpp
-index 3485bb0..e59c39f 100644
+index 3485bb0..aa5d2c7 100644
 --- a/Telegram/SourceFiles/settings/sections/settings_main.cpp
 +++ b/Telegram/SourceFiles/settings/sections/settings_main.cpp
-@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
  #include "main/main_session_settings.h"
  #include "menu/menu_checked_action.h"
  #include "settings/cloud_password/settings_cloud_password_input.h"
++#include "plavno/plavno_extras.h"
 +#include "plavno/plavno_settings.h"
  #include "settings/sections/settings_advanced.h"
  #include "settings/sections/settings_business.h"
  #include "settings/sections/settings_calls.h"
-@@ -376,6 +377,13 @@ void BuildSectionButtons(SectionBuilder &builder) {
+@@ -376,6 +378,13 @@ void BuildSectionButtons(SectionBuilder &builder) {
  		});
  	}
  
@@ -17201,12 +20173,22 @@ index 3485bb0..e59c39f 100644
 +		.title = rpl::single(u"Plavno"_q),
 +		.targetSection = PlavnoSection::Id(),
 +		.icon = { &st::menuIconPalette },
-+		.keywords = { u"animations"_q, u"transitions"_q, u"avatars"_q },
++		.keywords = { u"animations"_q, u"transitions"_q, u"avatars"_q, u"snow"_q, u"colors"_q, u"wallpaper"_q, u"font"_q, u"streak"_q, u"deleted"_q },
 +	});
 +
  	builder.addSectionButton({
  		.title = tr::lng_settings_section_notify(),
  		.targetSection = NotificationsId(),
+@@ -522,7 +531,8 @@ void BuildPremiumSection(SectionBuilder &builder) {
+ 	builder.addPremiumButton({
+ 		.id = u"main/credits"_q,
+ 		.title = tr::lng_settings_credits(),
+-		.label = session->credits().balanceValue(
++		.label = ::Plavno::ShownStars(
++			session->credits().balanceValue()
+ 		) | rpl::map([](CreditsAmount c) {
+ 			return c
+ 				? Lang::FormatCreditsAmountToShort(c).string
 diff --git a/Telegram/SourceFiles/settings/settings_intro.cpp b/Telegram/SourceFiles/settings/settings_intro.cpp
 index 7f373a4..8a81f2b 100644
 --- a/Telegram/SourceFiles/settings/settings_intro.cpp
@@ -17247,6 +20229,47 @@ index 7f373a4..8a81f2b 100644
  	Ui::AddSkip(result);
  	if (HasUpdate()) {
  		Ui::AddDivider(result);
+diff --git a/Telegram/SourceFiles/ui/chat/chat_style_radius.cpp b/Telegram/SourceFiles/ui/chat/chat_style_radius.cpp
+index b83b271..50ce953 100644
+--- a/Telegram/SourceFiles/ui/chat/chat_style_radius.cpp
++++ b/Telegram/SourceFiles/ui/chat/chat_style_radius.cpp
+@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+ #include "base/options.h"
+ #include "ui/chat/message_bubble.h"
++#include "ui/effects/plavno.h"
+ 
+ #include "styles/style_chat.h"
+ 
+@@ -26,16 +27,25 @@ base::options::toggle UseSmallMsgBubbleRadius({
+ 
+ const char kOptionUseSmallMsgBubbleRadius[] = "use-small-msg-bubble-radius";
+ 
++// Plavno: углы пузырей рисуются заранее, поэтому значение читается один раз.
++[[nodiscard]] int PlavnoRadius(int radius) {
++	static const auto percent = std::clamp(
++		::Plavno::BubbleOption().value(),
++		0,
++		130);
++	return std::max(radius * percent / 100, 2);
++}
++
+ int BubbleRadiusSmall() {
+-	return st::bubbleRadiusSmall;
++	return PlavnoRadius(st::bubbleRadiusSmall);
+ }
+ 
+ int BubbleRadiusLarge() {
+ 	static const auto result = [] {
+ 		if (UseSmallMsgBubbleRadius.value()) {
+-			return st::bubbleRadiusSmall;
++			return PlavnoRadius(st::bubbleRadiusSmall);
+ 		} else {
+-			return st::bubbleRadiusLarge;
++			return PlavnoRadius(st::bubbleRadiusLarge);
+ 		}
+ 	}();
+ 	return result;
 diff --git a/Telegram/SourceFiles/ui/userpic_view.cpp b/Telegram/SourceFiles/ui/userpic_view.cpp
 index 67a1a03..103d9d0 100644
 --- a/Telegram/SourceFiles/ui/userpic_view.cpp
@@ -17318,10 +20341,27 @@ index 1ef0d98..421d68d 100644
  
  [[nodiscard]] bool PeerUserpicLoading(const PeerUserpicView &view);
 diff --git a/Telegram/SourceFiles/window/main_window.cpp b/Telegram/SourceFiles/window/main_window.cpp
-index bee86dd..d572178 100644
+index bee86dd..1be8792 100644
 --- a/Telegram/SourceFiles/window/main_window.cpp
 +++ b/Telegram/SourceFiles/window/main_window.cpp
-@@ -996,7 +996,7 @@ void MainWindow::updateTitle() {
+@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "mainwidget.h" // session->content()->windowShown().
+ #include "platform/platform_specific.h"
+ #include "platform/platform_window_title.h"
++#include "plavno/plavno_extras.h"
+ #include "storage/localstorage.h"
+ #include "tray.h"
+ #include "ui/boxes/confirm_box.h"
+@@ -482,6 +483,8 @@ MainWindow::MainWindow(not_null<Controller*> controller)
+ 		}, _screenReaderBar->lifetime());
+ 	}
+ 
++	::Plavno::SetupWindow(this);
++
+ 	Shortcuts::Listen(this);
+ }
+ 
+@@ -996,7 +999,7 @@ void MainWindow::updateTitle() {
  	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
  	const auto thread = key ? key.thread() : nullptr;
  	if (!thread || settings.hideChatName) {
@@ -17330,6 +20370,81 @@ index bee86dd..d572178 100644
  		setDialogTitle(title + added + suffix, thread);
  		return;
  	}
+diff --git a/Telegram/SourceFiles/window/section_widget.cpp b/Telegram/SourceFiles/window/section_widget.cpp
+index 3cccbad..1470e70 100644
+--- a/Telegram/SourceFiles/window/section_widget.cpp
++++ b/Telegram/SourceFiles/window/section_widget.cpp
+@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "mainwindow.h"
+ #include "menu/menu_send.h"
+ #include "settings/sections/settings_premium.h"
++#include "plavno/plavno_wallpaper.h"
+ #include "ui/chat/chat_theme.h"
+ #include "ui/text/text_custom_emoji.h"
+ #include "ui/toast/toast.h"
+@@ -384,6 +385,9 @@ void SectionWidget::PaintBackground(
+ 		clip = clip.translated(0, -fromy);
+ 	}
+ 	const auto fill = QSize(widget->width(), fillHeight);
++	if (::Plavno::PaintWallpaper(p, widget, fill, clip, paused)) {
++		return;
++	}
+ 	PaintBackground(p, theme, fill, clip, paused);
+ }
+ 
+diff --git a/Telegram/SourceFiles/window/themes/window_theme.cpp b/Telegram/SourceFiles/window/themes/window_theme.cpp
+index b2c03bb..36f0cd7 100644
+--- a/Telegram/SourceFiles/window/themes/window_theme.cpp
++++ b/Telegram/SourceFiles/window/themes/window_theme.cpp
+@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "storage/file_upload.h"
+ #include "storage/localimageloader.h"
+ #include "storage/localstorage.h"
++#include "plavno/plavno_colors.h"
+ #include "ui/boxes/confirm_box.h"
+ #include "ui/chat/chat_theme.h"
+ #include "ui/chat/chat_theme_readability.h"
+@@ -570,11 +571,13 @@ void ChatBackground::start() {
+ 	) | rpl::on_next([=](const BackgroundUpdate &update) {
+ 		refreshThemeWatcher();
+ 		if (update.paletteChanged()) {
++			::Plavno::ApplyColors();
+ 			style::NotifyPaletteChanged();
+ 		}
+ 	}, _lifetime);
+ 
+ 	initialRead();
++	::Plavno::ApplyColors();
+ 
+ 	Core::App().domain().activeSessionValue(
+ 	) | rpl::filter([=](Main::Session *session) {
+@@ -1383,7 +1386,7 @@ bool Apply(std::unique_ptr<Preview> preview) {
+ 	GlobalApplying.data.object = std::move(preview->object);
+ 	GlobalApplying.data.cache = std::move(preview->instance.cached);
+ 	if (GlobalApplying.paletteForRevert.isEmpty()) {
+-		GlobalApplying.paletteForRevert = style::main_palette::save();
++		GlobalApplying.paletteForRevert = ::Plavno::SaveThemePalette();
+ 	}
+ 	Background()->setTestingTheme(std::move(preview->instance));
+ 	return true;
+@@ -1397,7 +1400,7 @@ void ApplyDefaultWithPath(const QString &themePath) {
+ 	} else {
+ 		GlobalApplying.data = Saved();
+ 		if (GlobalApplying.paletteForRevert.isEmpty()) {
+-			GlobalApplying.paletteForRevert = style::main_palette::save();
++			GlobalApplying.paletteForRevert = ::Plavno::SaveThemePalette();
+ 		}
+ 		Background()->setTestingDefaultTheme();
+ 	}
+@@ -1444,7 +1447,7 @@ void KeepFromEditor(
+ 	auto saved = Saved();
+ 	auto &cache = saved.cache;
+ 	auto &object = saved.object;
+-	cache.colors = style::main_palette::save();
++	cache.colors = ::Plavno::SaveThemePalette();
+ 	cache.paletteChecksum = style::palette::Checksum();
+ 	cache.contentChecksum = base::crc32(content.constData(), content.size());
+ 	cache.background = themeParsed.background;
 diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
 index 319e23e..c495c2a 100644
 --- a/Telegram/SourceFiles/window/window_main_menu.cpp
@@ -17345,6 +20460,57 @@ index 319e23e..c495c2a 100644
  	_telegram->setLinksTrusted();
  	// The canary version is too long for the "Version {version}" form.
  	_version->setMarkedText(
+diff --git a/Telegram/SourceFiles/window/window_peer_menu.cpp b/Telegram/SourceFiles/window/window_peer_menu.cpp
+index 1e697c8..ec98f0b 100644
+--- a/Telegram/SourceFiles/window/window_peer_menu.cpp
++++ b/Telegram/SourceFiles/window/window_peer_menu.cpp
+@@ -106,6 +106,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "settings/sections/settings_premium.h"
+ #include "settings/settings_common.h"
+ #include "support/support_helper.h"
++#include "plavno/plavno_deleted.h"
++#include "plavno/plavno_key.h"
+ #include "ui/boxes/confirm_box.h"
+ #include "ui/controls/feature_list.h"
+ #include "ui/controls/userpic_button.h"
+@@ -339,6 +341,7 @@ private:
+ 	void addDirectMessages();
+ 	void addToggleTopicClosed();
+ 	void addExportChat();
++	void addPlavnoDeleted();
+ 	void addTranslate();
+ 	void addReport();
+ 	void addNewContact();
+@@ -1106,6 +1109,21 @@ void Filler::addDirectMessages() {
+ 	}, &st::menuIconChatDiscuss);
+ }
+ 
++void Filler::addPlavnoDeleted() {
++	if (!::Plavno::DeletedOption().value() || _topic) {
++		return;
++	}
++	const auto peer = _peer;
++	const auto controller = _controller;
++	_addAction(
++		::Plavno::Text("Удалённые сообщения", "Deleted messages"),
++		[=] {
++			controller->show(
++				Box(::Plavno::DeletedBox, &peer->session(), peer));
++		},
++		&st::menuIconRestore);
++}
++
+ void Filler::addExportChat() {
+ 	if (!_peer->canExportChatHistory(_topic)) {
+ 		return;
+@@ -2021,6 +2039,7 @@ void Filler::fillHistoryActions() {
+ 	addViewDiscussion();
+ 	addDirectMessages();
+ 	addExportChat();
++	addPlavnoDeleted();
+ 	addTranslate();
+ 	addReport();
+ 	addClearHistory();
 diff --git a/Telegram/SourceFiles/window/window_slide_animation.cpp b/Telegram/SourceFiles/window/window_slide_animation.cpp
 index be5faab..ff3543b 100644
 --- a/Telegram/SourceFiles/window/window_slide_animation.cpp

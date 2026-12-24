@@ -35,10 +35,10 @@ index 238b175..09807ca 100644
  }
 diff --git a/ui/effects/plavno.cpp b/ui/effects/plavno.cpp
 new file mode 100644
-index 0000000..8a15bfe
+index 0000000..3c42d0a
 --- /dev/null
 +++ b/ui/effects/plavno.cpp
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,267 @@
 +#include "ui/effects/plavno.h"
 +
 +#include <QtGui/QLinearGradient>
@@ -81,6 +81,18 @@ index 0000000..8a15bfe
 +	.id = "plavno-seconds",
 +	.name = "Plavno: seconds in message time",
 +	.defaultValue = false,
++});
++base::options::option<int> OptionBubble({
++	.id = "plavno-bubble",
++	.name = "Plavno: message bubble rounding",
++	.defaultValue = 100,
++	.restartRequired = true,
++});
++base::options::option<int> OptionFontSize({
++	.id = "plavno-font-size",
++	.name = "Plavno: font size",
++	.defaultValue = 100,
++	.restartRequired = true,
 +});
 +
 +// Как расположить один из двух снимков экрана в текущем кадре.
@@ -164,6 +176,14 @@ index 0000000..8a15bfe
 +
 +base::options::option<bool> &SecondsOption() {
 +	return OptionSeconds;
++}
++
++base::options::option<int> &BubbleOption() {
++	return OptionBubble;
++}
++
++base::options::option<int> &FontSizeOption() {
++	return OptionFontSize;
 +}
 +
 +Style CurrentStyle() {
@@ -288,10 +308,10 @@ index 0000000..8a15bfe
 +} // namespace Plavno
 diff --git a/ui/effects/plavno.h b/ui/effects/plavno.h
 new file mode 100644
-index 0000000..5607036
+index 0000000..373a151
 --- /dev/null
 +++ b/ui/effects/plavno.h
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +// Plavno: настройки мода и отрисовка переходов.
 +#pragma once
 +
@@ -322,6 +342,9 @@ index 0000000..5607036
 +[[nodiscard]] base::options::option<int> &AvatarOption(); // 0..50, 50 = круг
 +[[nodiscard]] base::options::option<bool> &SecondsOption();
 +
++[[nodiscard]] base::options::option<int> &BubbleOption(); // %, 100 = как в Telegram
++[[nodiscard]] base::options::option<int> &FontSizeOption(); // %
++
 +[[nodiscard]] Style CurrentStyle();
 +[[nodiscard]] double ScaleDuration(double duration);
 +
@@ -344,3 +367,34 @@ index 0000000..5607036
 +	QColor bg);
 +
 +} // namespace Plavno
+diff --git a/ui/style/style_core_font.cpp b/ui/style/style_core_font.cpp
+index 747532c..1fe62d5 100644
+--- a/ui/style/style_core_font.cpp
++++ b/ui/style/style_core_font.cpp
+@@ -4,6 +4,7 @@
+ // For license and copyright information please follow this link:
+ // https://github.com/desktop-app/legal/blob/master/LEGAL
+ //
++#include "ui/effects/plavno.h"
+ #include "ui/style/style_core_font.h"
+ 
+ #include "base/algorithm.h"
+@@ -369,6 +370,18 @@ struct Metrics {
+ 		font.setStrikeOut(flags & FontFlag::StrikeOut);
+ 	}
+ 
++	// Plavno: высота строки остаётся прежней, иначе сдвинулась бы вся
++	// разметка. Поэтому размер меняется только в небольших пределах.
++	const auto percent = std::clamp(
++		::Plavno::FontSizeOption().value(),
++		85,
++		115);
++	if (percent != 100) {
++		font.setPixelSize(std::max(
++			int(base::SafeRound(font.pixelSize() * percent / 100.)),
++			1));
++	}
++
+ 	const auto index = (family == Custom) ? 0 : RegisterFontFamily(family);
+ 	return {
+ 		.font = font,
